@@ -35,7 +35,39 @@ def test_a_setting_is_saved_once_by_its_key_and_keeps_it(admin_client):
     assert (e["field"], e["code"], e["message"]) == ("key", "setting-fixed",
                                                      "A setting keeps its key.")  # fmt: skip
     e = _error(post(admin_client, [{**op, "id": new("Setng")}]), 404)
-    assert e["code"] == "not-found"
+    assert (e["code"], e["message"]) == ("not-found", "Not found")
+
+
+def test_a_setting_the_server_keeps_is_refused_at_its_key(admin_client):
+    """S1.6.2.4: a node's certificate pin is written by its own route, never by a save."""
+    r = post(admin_client, [create("Setng", new("Setng"), key="bitcoinNodeCert", value="ab")])
+    e = _error(r, 422)
+    assert (e["field"], e["code"], e["message"]) == ("key", "setting-internal",
+                                                     "The server keeps this itself.")  # fmt: skip
+
+
+def _answered(r) -> dict:
+    assert r.status_code == 200, r.text
+    rec = r.json()["saved"][0]["record"]
+    return {"key": rec["key"], "value": rec["value"]}
+
+
+def test_a_save_answers_a_setting_as_it_now_stands(admin_client):
+    """S13.8.11: the save's answer is each record as saved; a password is never read back
+    (S14.4), so its value answers null."""
+    assert _answered(save_settings(admin_client, {"serverName": "doe-home"})) == {
+        "key": "serverName",
+        "value": "doe-home",
+    }
+    # Changed by an update sending only its value: the key is the record's own.
+    assert _answered(save_settings(admin_client, {"serverName": "doe-away"})) == {
+        "key": "serverName",
+        "value": "doe-away",
+    }
+    assert _answered(save_settings(admin_client, {"smtpPassword": "app password"})) == {
+        "key": "smtpPassword",
+        "value": None,
+    }
 
 
 def test_a_password_setting_is_text_or_none(admin_client):
