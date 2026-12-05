@@ -314,8 +314,8 @@ def test_each_shared_item_crosses_with_its_row_as_its_list_shows_its_viewer(serv
 
 @pytest.mark.xfail(
     strict=True,
-    reason="mutation bug: `_rows` reads the tax books' list as a list, but it answers a "
-    "BooksView (its books and those waiting), so a shared tax book never crosses with its row",
+    reason="mutation bug (#822): `_rows` reads the tax books' list as a list, but it answers "
+    "a BooksView (its books and those waiting), so a shared tax book never crosses with its row",
 )
 def test_a_shared_tax_book_crosses_with_its_row(server, jane):
     """S11.3.1.3, S11.4: a tax book travels as its own rows, the book's among them: its row as

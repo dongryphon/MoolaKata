@@ -110,3 +110,4 @@ Proof: `dongryphon/MoolaKata:47463284904`, success: killed 32, survived 8 (exact
 Doubts for the coordinator:
 - 40 to 42 are counted standing (the brief's access-view filter) rather than killed under notes 22: the strip repeats the access view's own rule, and a hand-made shape to show it would need `gifts_view` stood in for (another module of the server).
 - 17: a remote viewer made admin changes nothing today only because no route reached reads the flag; if the owner wants "a remote person is never an admin here" pinned, nothing short of a route that reads it can show it.
+- Filed: the tax book's row bug (26, 27) is MojoKata/MoolaKata#822, named in `test_a_shared_tax_book_crosses_with_its_row`'s xfail reason.
