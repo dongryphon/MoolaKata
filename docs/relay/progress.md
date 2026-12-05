@@ -23,3 +23,29 @@ Doubts: 49/50 and 5 could instead be killed by pinning a password row's stored v
 Ruling (coordinator, after the batch): a password setting's row holds no value, its value column JSON null, because S14.4 keeps every secret encrypted on its own, apart from the record, so a settings row never carries a copy of the password, not even a placeholder. Pinned by `test_a_password_settings_row_holds_no_copy_of_it` in `web/server/tests/test_settings_routes.py`: a saved password's row value is `"null"` and the password appears in none of the row's fields; and (note 22, the second guard tested with a hand-made row) a password record answers null even from a row holding text. A scratch-copy trial killed all three: `x__setting_create__mutmut_49`, `x__setting_create__mutmut_50` and `x__setting_current__mutmut_5` are now killed (their names added to `batch-16.names`, so batch 16's proof covers them). 44, 48 and `x__setting_update__mutmut_18` stay queued `equivalent:` as above.
 
 New counts: killed 16, standing 0, queued 3, bug 0, still left 0 (19).
+
+## Batch 16
+
+Files: `web/server/tests/test_settings_routes.py` (six tests added: `test_a_password_of_500_characters_is_kept`, `test_a_setting_records_who_saved_it`, `test_the_stub_bitcoin_source_is_only_for_dev_modes_stubs`, `test_a_network_setting_needs_the_password_again`, `test_sign_up_without_email_is_refused_at_the_record_that_turned_it_on`, `test_reading_jobs_changed_while_reading_is_off_resize_the_reader_and_queue_nothing`). `settings.py` is the same at 849031dd and MojoKata main (note 25: nothing stale). The receipt reader, a worker process, is a stand-in (`server.reader`, note 6) in the reading test; everything else goes through the save.
+
+Counts: killed 16, standing 0, queued 14, bug 0, still left 0 (30).
+
+Queued:
+- `x__setting_apply__mutmut_121`: equivalent: `sort_keys` only orders an object's keys, and no setting's value is an object (every definition coerces to a scalar or a list of text).
+- `x__setting_apply__mutmut_123`: equivalent: as 121, `sort_keys` left out.
+- `x__setting_apply__mutmut_124`: equivalent: as 121, `sort_keys=False`.
+- `x__setting_apply__mutmut_129`: equivalent: the `ctx.verify` key only runs the reading check once per save; no other check uses the name, so any other key (None included) runs the same.
+- `x__setting_apply__mutmut_133`: equivalent: as 129, "XXreadingXX".
+- `x__setting_apply__mutmut_134`: equivalent: as 129, "READING".
+- `x__setting_apply__mutmut_137`: equivalent: as 129, the "settings" check's key None.
+- `x__setting_apply__mutmut_141`: equivalent: as 137, "XXsettingsXX".
+- `x__setting_apply__mutmut_142`: equivalent: as 137, "SETTINGS".
+- `x__reading_after__mutmut_16`: equivalent: unread text, the `as_server` reason.
+- `x__reading_after__mutmut_17`: equivalent: unread text, as 16.
+- `x__reading_after__mutmut_22`: equivalent: the `ctx.after` key only runs the reader's work once per save; no other after-work uses the name, so None runs the same.
+- `x__reading_after__mutmut_26`: equivalent: as 22, "XXreadingXX".
+- `x__reading_after__mutmut_27`: equivalent: as 22, "READING".
+
+Proof: dongryphon/MoolaKata:47456184412, killed 19, survived 14: the 16 counted killed here, batch 15's ruling's three (`x__setting_create__mutmut_49`, `_50`, `x__setting_current__mutmut_5`, added to `batch-16.names`), and the 14 queued above surviving. A scratch-copy trial beforehand gave the same split.
+
+Doubts: `test_a_setting_records_who_saved_it` pins `updatedById` as a who-column (note 13a); 58 is the only change it was needed for. The verify/after key changes (129–142, 22–27) could instead be `mark:` if the owner prefers marking dedup names as no-mutate; I queued them `equivalent:` since no output can differ.
