@@ -2,7 +2,7 @@
 refuses at its key, and the sections' own routes' refusals, each with its code and words."""
 
 from conftest import make_user, sign_in
-from edits import save_settings
+from edits import remove, save_settings
 from test_save import create, new, post
 
 from moolakata.keys import master
@@ -508,3 +508,92 @@ def test_re_read_all_needs_reading_on(admin_client):
     r = admin_client.post("/ui/api/settings/receipts/reread")
     assert r.status_code == 409 and r.json()["code"] == "reading-off"
     assert r.json()["detail"] == "Turn on Read receipts first."
+
+
+def test_a_setting_put_back_to_its_default_records_who_did(server, admin_client):
+    """schema.md: a deleted setting's deletedById is the admin who put it back to its
+    default (S16)."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.core import Setting
+    from moolakata.store.entities.users import User
+
+    assert save_settings(admin_client, {"serverName": "doe-home"}).status_code == 200
+    ref = admin_client.get("/ui/api/settings").json()["records"]["serverName"]
+    gone = {"op": "delete", "entity": "Setng", "id": ref["id"], "version": ref["version"]}
+    assert post(admin_client, [gone]).status_code == 200
+    with server.db.read(unscoped="test") as s:
+        admin = s.scalars(select(User.id).where(User.username == "admin")).one()
+        assert s.get(Setting, ref["id"]).deletedById == admin
+
+
+def _task_runs_and_an_unnamed_password(server, secret: tuple) -> dict:
+    """The mail and bitcoin tasks' last runs, each its own, as the server records them, and a
+    password stored with no one recorded as setting it."""
+    import datetime as dt
+
+    from moolakata.store.entities.core import TaskRun
+    from moolakata.store.repos import secrets as secret_repo
+
+    at = {
+        "mail": dt.datetime(2026, 10, 13, 12, 0, tzinfo=dt.UTC),
+        "bitcoin": dt.datetime(2026, 10, 14, 9, 30, tzinfo=dt.UTC),
+    }
+    with server.db.tx(unscoped="test") as s:
+        for name, when in at.items():
+            s.add(TaskRun(name=name, startedAt=when, finishedAt=when, error=f"{name} failed"))
+        secret_repo.put(s, server.keys.secrets, *secret, "a password", None)
+    return at
+
+
+def _when(text: str):
+    import datetime as dt
+
+    at = dt.datetime.fromisoformat(text)
+    return at if at.tzinfo else at.replace(tzinfo=dt.UTC)
+
+
+def test_email_shows_the_mail_tasks_last_run_and_a_password_set_by_no_one_named(
+    server, admin_client
+):
+    """S16.2: Settings › Email shows the mail task's last run and its error, never another
+    task's, nothing before it has run; and a password no one is recorded as setting shows
+    as set, by no one named."""
+    from moolakata.mail import SMTP_SECRET
+
+    v = admin_client.get("/ui/api/settings/email").json()
+    assert (v["lastRun"], v["lastError"]) == (None, None)
+    at = _task_runs_and_an_unnamed_password(server, SMTP_SECRET)
+    v = admin_client.get("/ui/api/settings/email").json()
+    assert (_when(v["lastRun"]), v["lastError"]) == (at["mail"], "mail failed")
+    assert v["password"]["setBy"] is None and v["password"]["setAt"]
+
+
+def test_bitcoin_shows_its_tasks_last_run_the_live_wallets_and_both_certificates(
+    server, admin_client
+):
+    """S16.7, S1.6.2.4: Settings › Bitcoin shows the bitcoin task's last run and its error,
+    never another task's; counts the household's wallets not deleted, no other account; and
+    shows the trusted certificate beside another one offered since. A password no one is
+    recorded as setting shows as set, by no one named."""
+    from test_accounts import new_account
+
+    from moolakata import settings
+    from moolakata.bitcoin.sync import PASSWORD
+
+    make_user(server, "jane")
+    c = sign_in(server, "jane")
+    new_account(c)
+    new_account(c, name="Savings", type="savings")
+    new_account(c, name="Cold storage", type="crypto-wallet")
+    old = new_account(c, name="Old wallet", type="crypto-wallet")
+    assert remove(c, "Acct", c.get(f"/ui/api/accounts/{old['id']}").json()).status_code == 200
+    with server.db.tx(unscoped="test") as s:
+        settings.put(s, "bitcoinNodeCert", "a" * 64, None)
+        settings.put(s, "bitcoinNodeCertOffered", "b" * 64, None)
+    at = _task_runs_and_an_unnamed_password(server, PASSWORD)
+    v = admin_client.get("/ui/api/settings/bitcoin").json()
+    assert v["wallets"] == 1
+    assert (_when(v["lastRun"]), v["lastError"]) == (at["bitcoin"], "bitcoin failed")
+    assert (v["certificate"], v["certificateOffered"]) == ("a" * 64, "b" * 64)
+    assert v["password"]["setBy"] is None and v["password"]["setAt"]
