@@ -144,3 +144,39 @@ Doubts for the coordinator:
 - Seen on the way (not a survivor: 67 and 68 are killed by the receiver's rule): a thumbnail is a WebP (S9.5; the local route serves it as `image/webp`), but `receipt_files` and `document_files` send it as `data:image/jpeg;base64,...`. Browsers sniff the image, so nothing shows wrong, but the label is. I wrote `test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is` (xfail strict) for it; file it, or drop the test if the label isn't worth an issue.
 - A receipt attached to two transactions of the account (or to one and the account) crosses once, its `transactionId` the first link the store returns: a tie left to row order (notes 16a). Nothing on the receiving side reads `transactionId` today, so I didn't pin or xfail it.
 - Filed: the thumbnail's label (a WebP sent as image/jpeg) is MojoKata/MoolaKata#826, named in `test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is`'s xfail reason.
+
+## Batch 39
+
+`serve.document_files` (31), `serve.allowed_file` (2) and `serve._hash` (7). Their code is the same at 849031dd and MojoKata main (notes 25).
+
+Files: `web/server/tests/test_link_serve.py` (`_filed` makes a tax book's document; `remove` imported at the top).
+
+Counts (40): killed 35, standing 0, queued 5, bug 0, still left 0.
+
+Killed: by `test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was_read`
+(`document_files` all but 11; a 2025 book with a W-2 whose PNG was read (date saved through the receipt's edit,
+text set by hand as the reader's worker writes it), a 1099-INT with no issuer and a PDF with no
+page to draw (no thumbnail), a 1098 with no file, and three that stay home: a document deleted
+through the save (its file stays live), a pruned file (`retention.mark_pruned`), a file deleted
+by hand while still a document's (S9.7's second guard, notes 22); and a 2024 book's W-2 file.
+The whole result is asserted in both row orders (`reverse_unordered_selects`), so a skipped
+document stopping the loop (26) shows), `test_a_file_is_the_links_only_when_its_account_or_tax_book_is_shared_with_receipts`
+(`allowed_file` 12, 13: two accounts, one shared with Include receipts, one without, a tax book
+with it, and a receipt of no item: only the ticked account's receipt and the book's file are
+allowed) and `test_a_document_hashes_as_its_content_whatever_order_its_keys_were_made_in`
+(`_hash` 3, 6, 8; a direct test of the helper, notes 2). Tried first on a scratch copy of
+serve.py (notes 1, 30): these 35 failed, the 5 below passed.
+
+Queued:
+- `x_document_files__mutmut_11`: equivalent: with the `receiptId.is_not(None)` filter gone, a document with no file reaches `s.get(Receipt, None)`, which answers None (SQLAlchemy only warns, "fully NULL primary key identity cannot load any object") and the `r is None` check skips it; no output differs (as batch 35's 76).
+- `x__hash__mutmut_4`: equivalent: `separators=None` hashes the same bodies apart and alike: a hash is only ever compared with one this same function made (`LinkSent`, kept here, never sent or read elsewhere), so any fixed separators give the same changes.
+- `x__hash__mutmut_7`: equivalent: the same, separators dropped (the default).
+- `x__hash__mutmut_9`: equivalent: the same, the item separator "XX,XX" (no JSON value holds an unescaped one, so bodies stay told apart).
+- `x__hash__mutmut_10`: equivalent: the same, the key separator "XX:XX".
+
+Proof: `dongryphon/MoolaKata:47472220810`, success: killed 35, survived 5 (exactly the 5 queued).
+
+Doubts for the coordinator:
+- The file's type: link-protocol.md §4.4 says a change's `files` carry "no type: the receiver finds that from the bytes", and `changes.py` never reads it ("never the type the change names"), yet `receipt_files` and `document_files` both send `contentType`, and this batch's test pins it as batch 38's does (33 to 35). If the protocol holds, the key goes and these become `remove:` (and batch 38's alike).
+- `meta.amount` is always None for a document's file, even when an amount was read from it; the test's file has none read, so that dropping isn't pinned. `meta.documentId` and `transactionId` are read by nothing on the receiving side today (`linked.js` shows payee, date, amount).
+- `_hash`'s `sort_keys` (3, 6, 8) is killed by a direct test of the helper; I didn't find whether any document worked out today differs only in key order for the same content, so through `change_for` it may change nothing.
