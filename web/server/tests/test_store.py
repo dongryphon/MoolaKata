@@ -22,7 +22,7 @@ from moolakata.store.entities.core import Secret
 from moolakata.store.entities.users import User
 from moolakata.store.repos import secrets as secret_repo
 from moolakata.store.tables import metadata
-from moolakata.store.tables._base import Seen, record
+from moolakata.store.tables._base import Seen, pairs, record
 from moolakata.store.tables.receipts import is_search_table
 
 
@@ -2653,3 +2653,56 @@ def test_a_record_table_has_its_prefixed_id_its_counters_from_1_its_times_and_no
                 ),
                 {"id": bad},
             )
+
+
+def test_a_pairs_table_is_its_keys_its_soft_deletes_and_createdat_seen_as_a_relation(monkeypatch):
+    """schema.md §1.2: a many-to-many table is its pair of keys as its primary key; it carries
+    the soft-delete fields (§4.1) and `createdAt`, never empty, and nothing else of a record's
+    (no id, version or `updatedAt`). Its `info` says it soft deletes, is a pair table (named
+    plural, `schema_check`) and is seen as a relation, through its sides' views (§7)."""
+    from sqlalchemy import PrimaryKeyConstraint, create_engine
+    from sqlalchemy.exc import IntegrityError
+
+    from moolakata.store.tables import _base
+
+    md = MetaData(naming_convention=_base.NAMING)
+    monkeypatch.setattr(_base, "metadata", md)  # a table of its own, out of the app's schema
+    Table("User", md, Column("id", Text, primary_key=True))
+    Table("Thing", md, Column("id", Text, primary_key=True))
+    things = pairs(
+        "ThingUsers",
+        Column("thingId", Text, ForeignKey("Thing.id"), nullable=False),
+        Column("userId", Text, ForeignKey("User.id"), nullable=False),
+        PrimaryKeyConstraint("thingId", "userId"),
+    )
+    assert things.name == "ThingUsers"
+    assert things.metadata is md
+    assert md.tables["ThingUsers"] is things
+    assert things.info == {"softDelete": True, "pairs": True, "seen": Seen.relation()}
+    engine = create_engine("sqlite://")
+    md.create_all(engine)
+    with engine.begin() as c:
+        # (name, type, NOT NULL, part of the key, hidden: 2 is generated) of every column.
+        assert [
+            (r.name, r.type, r.notnull, r.pk, r.hidden)
+            for r in c.execute(text("PRAGMA table_xinfo('ThingUsers')"))
+        ] == [
+            ("thingId", "TEXT", 1, 1, 0),
+            ("userId", "TEXT", 1, 2, 0),
+            ("deleted", "BOOLEAN", 0, 0, 2),
+            ("deletedAt", "TEXT", 0, 0, 0),
+            ("deletedById", "TEXT", 0, 0, 0),
+            ("createdAt", "TEXT", 1, 0, 0),
+        ]
+        c.execute(
+            text(
+                'INSERT INTO "ThingUsers" ("thingId", "userId", "createdAt", "deletedAt")'
+                " VALUES ('t', 'u', '2026-03-02T10:00:00.000000Z', '2026-03-03T10:00:00.000000Z')"
+            )
+        )
+        assert c.execute(text('SELECT deleted FROM "ThingUsers"')).scalar_one() == 1
+    with (
+        pytest.raises(IntegrityError, match=r"NOT NULL constraint failed: ThingUsers\.createdAt"),
+        engine.begin() as c,
+    ):
+        c.execute(text("""INSERT INTO "ThingUsers" ("thingId", "userId") VALUES ('t', 'v')"""))
