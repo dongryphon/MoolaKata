@@ -114,3 +114,19 @@ Doubts:
 1. As batch 27's doubt 2: `record_37`/`_38` (the id CHECK's name) are killed by pinning `ck_Thing_id`: every revision creates it under `op.f("ck_<Table>_id")`.
 2. As batch 26's doubt 3: `record` and `_kept` run at import (table declarations), yet `record` is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate`, nothing counted standing.
 3. The four `nullable=None` and the `with_rowid=None` changes are queued `equivalent:` under note 18 (the real judges, SQLite's DDL and Alembic's comparison, see no difference; checked on a scratch copy and with `compare_metadata`), not killed by asserting `column.nullable is False`, which no reader asks.
+
+## Batch 29
+
+Files: `web/server/tests/test_store.py` (1 test: `test_a_pairs_table_is_its_keys_its_soft_deletes_and_createdat_seen_as_a_relation`). `pairs` called at test time on a fresh `MetaData` swapped in for `_base.metadata` (as batch 28), the table created in an in-memory SQLite and judged by SQLite itself (`PRAGMA table_xinfo` with each column's type, NOT NULL, key place and generated flag; `deleted` read back; a refused insert without `createdAt`); its `info` compared whole; no stubs.
+
+Counts: killed 24, standing 0, queued 3, bug 0, still left 0 (27).
+
+Queued:
+- `moolakata.store.tables._base.x_pairs__mutmut_12`: remove: `soft_delete(table)` never reads its parameter (as batch 28's `record_32`), so `pairs`' name passed to it can go.
+- `moolakata.store.tables._base.x_pairs__mutmut_15`: equivalent: `nullable=None` writes `NOT NULL` as `False` does, and Alembic's comparison sees no difference (as batch 28's `_kept_3`, note 18).
+- `moolakata.store.tables._base.x_pairs__mutmut_11`: remove: `pairs`' `**kw` is passed by no caller (all ten `pairs(...)` in `src/` give only columns, a key and indexes), so dropping it changes no table (as batch 28's `record_21`).
+
+Proof: `dongryphon/MoolaKata:47478740627`: killed 24, survived 3 (the three queued). A scratch-copy trial of all 27 gave the same split beforehand, with the change swapped in after import so it ran only in the test, as under mutmut (in place, eight of the changes broke the app's own tables at import, which would have shown them killed for the wrong reason).
+
+Doubts:
+1. As batch 28's doubt 2: `pairs` runs at import (table declarations), yet it is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate`, nothing counted standing.
