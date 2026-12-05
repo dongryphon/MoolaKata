@@ -20,3 +20,34 @@ Doubts:
 1. `of_user`'s owner and deleted filters (`_9`, `_10`), `__init__`'s deleted-category filter (`_16`), `_split`'s and `_rule_tags`' filters are counted killed, not "standing: filter": `Rules` runs unscoped in the import (`repos/ledger.py`, `Rules(srv, ...)`) and in a receipt's reading, where no access view applies, so an unscoped test tells them apart (as lane 9 did for `Connector.deleted`).
 2. `secrets.remove_5` and `_row_5` (the record type dropped) are killed with the same id under two record types, made by hand: ids carry their type's prefix, so no caller makes that shape. Counted killed under note 22 (a key part kept and tested directly), no `shape:` line queued; say if you want one.
 3. `of_user`'s `createdAt` tiebreak and `by_key`'s deleted-at order are pinned under both SQLite row orders (`PRAGMA reverse_unordered_selects`, note 16a); the pragma is set back off in a `finally`.
+
+## Batch 25
+
+Files: `web/server/tests/test_schema_check.py` (3 tests: `test_s3s_rows_run_from_its_heading_to_the_next_whatever_they_name`, `test_the_counted_tables_are_the_first_sentence_of_s2s_counted_item`, `test_a_childs_or_a_shares_key_is_judged_by_that_key_alone`). Plain text and hand-made `MetaData` tables, no stubs; `_check_seen` called directly (note 2).
+
+Counts: killed 22, standing 0, queued 17, bug 0, still left 0 (39).
+
+Queued:
+- `moolakata.store.schema_check.x_prefix_rows__mutmut_9`: equivalent: `split(sep)[0]` is the same piece as `split(sep, 1)[0]`, whatever the text.
+- `moolakata.store.schema_check.x_prefix_rows__mutmut_22`: equivalent: `split(sep, 2)[0]` is the same piece as `split(sep, 1)[0]`.
+- `moolakata.store.schema_check.x_prefix_rows__mutmut_37`: remove: the guard `m.group(1) != "Prefix"` is never false: the header row's `Prefix` is six letters and the pattern takes a prefix of at most five (`[A-Z][A-Za-z]{0,4}`), so the header never matches; the test pins that the header is never a row. (`_35`, the guard on the table column, is killed: a table named `Prefix` keeps its row.)
+- `moolakata.store.schema_check.x_prefix_rows__mutmut_38`: remove: the same never-false guard (compared with `prefix`).
+- `moolakata.store.schema_check.x_prefix_rows__mutmut_39`: remove: the same never-false guard (compared with `PREFIX`).
+- `moolakata.store.schema_check.x_counted_tables__mutmut_9`: equivalent: `split(sep)[0]` is `split(sep, 1)[0]`.
+- `moolakata.store.schema_check.x_counted_tables__mutmut_22`: equivalent: `split(sep, 2)[0]` is `split(sep, 1)[0]`.
+- `moolakata.store.schema_check.x_counted_tables__mutmut_28`: equivalent: `split(sep)[0]` is `split(sep, 1)[0]`.
+- `moolakata.store.schema_check.x_counted_tables__mutmut_41`: equivalent: `split(sep, 2)[0]` is `split(sep, 1)[0]`.
+- `moolakata.store.schema_check.x_counted_tables__mutmut_54`: equivalent: `split(".")[0]` is `split(".", 1)[0]`.
+- `moolakata.store.schema_check.x_counted_tables__mutmut_57`: equivalent: `split(".", 2)[0]` is `split(".", 1)[0]`.
+- `moolakata.store.schema_check.x_check_metadata__mutmut_31`: remove: `.get("with_rowid", True)`'s default is never read: SQLAlchemy's SQLite dialect gives every table `with_rowid` (True unless `sqlite_with_rowid=False`), so the key is always there; the default can go.
+- `moolakata.store.schema_check.x_check_metadata__mutmut_33`: remove: the same default never read (dropped).
+- `moolakata.store.schema_check.x_check_metadata__mutmut_38`: remove: the same default never read (False).
+- `moolakata.store.schema_check.x__check_soft_delete__mutmut_14`: equivalent: `"§4.4" in reason` is false for both `""` and `"XXXX"`, so a missing `exception` is named either way (also the tool's placeholder text, note 13b).
+- `moolakata.store.schema_check.x__check_soft_delete__mutmut_42`: equivalent: a constraint without `sqltext` adds `"None"` to the set in place of `""`; the set is only asked for `DELETED_BY`, which is neither.
+- `moolakata.store.schema_check.x__check_soft_delete__mutmut_48`: equivalent: as `_42`, with `"XXXX"` (also placeholder text, note 13b).
+
+Proof: `dongryphon/MoolaKata:47460520723`: killed 22, survived 17 (the 17 queued). A scratch-copy trial of all 39 gave the same split beforehand.
+
+Doubts:
+1. The two parser tests use made-up schema.md text (the heading's words repeated inside §3 and §2, a `**Counted**` repeated inside its own sentence, an item with no full stop, a section ending at an unnumbered `## Appendix`) to tell apart `split`/`rsplit` and the maxsplit changes. They state how §2 and §3 are read, but no real schema.md has these shapes; say if you'd rather queue those 18 as `shape:` instead.
+2. One behaviour the test does not pin, noted for the walk: a `**Counted**` mention *before* the Counted item in §2 would make `counted_tables` read the wrong item (it takes the first mention). Not a survivor here; schema.md has none today.
