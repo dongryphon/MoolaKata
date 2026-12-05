@@ -2382,7 +2382,9 @@ def test_seens_shorthands_make_each_kind_with_its_parts_and_defaults():
     """schema.md §7: a root names its share kind, its share table's prefix and the fields that
     ask `configurable`; a child its parent key, with `writable` by default and made as the
     parent's rule says unless given; a hand-written rule is made by the route's own code
-    unless given."""
+    unless given. A share table names its item's kind and keys on `targetId`; a per-user table
+    names its user column and holds no secrets unless said; household data is made as given;
+    a relation, admin data and the server's own are each their kind alone."""
     assert Seen.root("account", "AcShr", ("name",)) == Seen(
         how="root", share="account", share_prefix="AcShr", settings=("name",)
     )
@@ -2397,6 +2399,90 @@ def test_seens_shorthands_make_each_kind_with_its_parts_and_defaults():
     assert Seen.rule("person", "PeShr", "anyone") == Seen(
         how="rule", share="person", share_prefix="PeShr", creates="anyone"
     )
+    assert Seen.shares("account") == Seen(how="share", share="account", key="targetId")
+    assert Seen.per_user("userId") == Seen(how="per-user", key="userId", configurable=False)
+    assert Seen.per_user("userId", True) == Seen(how="per-user", key="userId", configurable=True)
+    assert Seen.household("anyone") == Seen(how="household", creates="anyone")
+    assert [Seen.relation(), Seen.admin(), Seen.server()] == [
+        Seen(how="relation"),
+        Seen(how="admin"),
+        Seen(how="server"),
+    ]
+
+
+def test_a_soft_deleting_tables_deleted_is_virtual_from_its_time_and_who_needs_the_time():
+    """schema.md §4.1: `deleted` is a virtual column generated from `deletedAt`, `deletedById`
+    a key to `User`, and a CHECK keeps `deletedById` null while `deletedAt` is, under the name
+    the revisions give it (`ck_<Table>_deleted_by`)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import IntegrityError
+
+    from moolakata.store.tables._base import NAMING, soft_delete
+
+    md = MetaData(naming_convention=NAMING)
+    Table("User", md, Column("id", Text, primary_key=True))
+    Table("Thing", md, Column("id", Text, primary_key=True), *soft_delete("Thing"))
+    engine = create_engine("sqlite://")
+    md.create_all(engine)
+    with engine.begin() as c:
+        # hidden 2 is a virtual generated column, 3 a stored one.
+        assert [
+            (r.name, r.type, r.hidden) for r in c.execute(text("PRAGMA table_xinfo('Thing')"))
+        ] == [
+            ("id", "TEXT", 0),
+            ("deleted", "BOOLEAN", 2),
+            ("deletedAt", "TEXT", 0),
+            ("deletedById", "TEXT", 0),
+        ]
+        assert [
+            (r.table, r[3], r.to) for r in c.execute(text("PRAGMA foreign_key_list('Thing')"))
+        ] == [("User", "deletedById", "id")]
+        made = c.scalar(text("SELECT sql FROM sqlite_master WHERE name = 'Thing'"))
+        assert 'CONSTRAINT "ck_Thing_deleted_by" CHECK' in made
+        c.execute(text("INSERT INTO User (id) VALUES ('u')"))
+        c.execute(
+            text(
+                "INSERT INTO Thing (id, deletedAt, deletedById) VALUES"
+                " ('kept', NULL, NULL), ('gone', '2026-03-02 10:00:00', 'u')"
+            )
+        )
+        assert c.execute(text("SELECT id, deleted FROM Thing ORDER BY id")).all() == [
+            ("gone", 1),
+            ("kept", 0),
+        ]
+    with pytest.raises(IntegrityError, match="deleted_by"), engine.begin() as c:
+        c.execute(text("INSERT INTO Thing (id, deletedById) VALUES ('who', 'u')"))
+
+
+def test_a_fields_counter_is_its_declaration_else_the_rows_version_and_none_without_one():
+    """schema.md §2: a write of a field moves the counter it declares (none for a field nothing
+    watches), else the row's `version`; a counter is never governed, and a table without a
+    `version` has none to move."""
+    from sqlalchemy import Integer
+
+    from moolakata.store.tables._base import counter_of, versioned
+
+    md = MetaData()
+    kept = Table(
+        "Kept",
+        md,
+        Column("id", Text, primary_key=True),
+        Column("version", Integer),
+        Column("versionBackEnd", Integer),
+        Column("name", Text),
+        Column("hash", Text, info=versioned(None)),
+        Column("scan", Text, info=versioned("versionBackEnd")),
+    )
+    bare = Table("Bare", md, Column("aId", Text), Column("bId", Text))
+    assert {c.name: counter_of(c) for c in kept.c} == {
+        "id": "version",
+        "version": None,
+        "versionBackEnd": None,
+        "name": "version",
+        "hash": None,
+        "scan": "versionBackEnd",
+    }
+    assert {c.name: counter_of(c) for c in bare.c} == {"aId": None, "bId": None}
 
 
 def test_a_joins_tables_may_be_missing_only_on_an_outer_joins_optional_side():
