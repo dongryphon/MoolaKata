@@ -477,7 +477,7 @@ def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them
 
 @pytest.mark.xfail(
     strict=True,
-    reason="mutation bug: a receipt's thumbnail is a WebP (S9.5), but crosses as a data URL "
+    reason="mutation bug (#826): a receipt's thumbnail is a WebP (S9.5), but crosses as a data URL "
     "naming it image/jpeg",
 )
 def test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is(server, jane):
