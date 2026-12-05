@@ -768,3 +768,36 @@ def test_key_storage_lists_each_copy_with_what_it_is_its_size_and_the_key_it_ope
             "opens": "unknown",
         },
     ]
+
+
+def test_copies_kept_takes_the_phrase_only_below_both_the_days_kept_now_and_the_backups_there(
+    server, admin_client
+):
+    """S16.12, S16.13: *Copies kept* saved below what it is and below the days that have a
+    backup deletes some at the next backup, so the save is refused at its value for the
+    phrase; on either bound, or above either, it deletes none and saves."""
+    import datetime as dt
+
+    from moolakata.store import maintenance
+
+    def backups(*days):
+        for d in days:
+            maintenance.backup(server.config, server.store, dt.datetime(2026, 10, d, tzinfo=dt.UTC))
+
+    def copies():
+        return admin_client.get("/ui/api/settings").json()["records"]["backupCopies"]
+
+    backups(1, 2, 3)
+    assert save_settings(admin_client, {"backupCopies": 3}).status_code == 200  # = the days
+    backups(4, 5)
+    assert save_settings(admin_client, {"backupCopies": 3}).status_code == 200  # = what it is
+    assert save_settings(admin_client, {"backupCopies": 4}).status_code == 200  # above it
+    r = save_settings(admin_client, {"backupCopies": 3})  # below both: 4, and 5 days
+    e = _error(r, 403)
+    assert {k: e[k] for k in ("field", "code", "message", "id")} == {
+        "field": "value",
+        "code": "phrase-needed",
+        "message": "Fewer days than the backups kept deletes some: that takes the recovery phrase.",
+        "id": copies()["id"],
+    }
+    assert admin_client.get("/ui/api/settings").json()["values"]["backupCopies"] == 4

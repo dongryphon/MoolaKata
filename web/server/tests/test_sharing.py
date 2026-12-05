@@ -350,3 +350,102 @@ def test_receivers_see_what_happens_to_what_is_shared_and_its_removal(server):
     assert any("stopped sharing Retire early with John" in t for t in texts), texts
     barts = [e["text"] for e in c["bart"].get("/ui/api/activity").json()["items"]]
     assert not any("Retire early" in t for t in barts)
+
+
+def _link_with(server, peer, household, *people, inactive=()):
+    """A live link to a server named `peer` (None: it gave no name), with these people of it
+    in this order, those in `inactive` deactivated there; their ids by name."""
+    from moolakata import ids
+    from moolakata import people as persons
+    from moolakata.store.entities.links import Link
+    from moolakata.store.entities.users import User
+
+    out = {}
+    with server.db.tx(unscoped="test") as s:
+        link = Link(id=ids.new_id("Link"), state="active", role="inviter", peerName=peer,
+                    householdName=household)  # fmt: skip
+        s.add(link)
+        s.flush()
+        for name in people:
+            person = persons.make(s, name, "female")
+            u = User(id=ids.new_id("User"), personId=person.id, username=name.lower(),
+                     displayName=name, linkId=link.id, remoteId=name.lower(),
+                     alertEmails="none", active=name not in inactive)  # fmt: skip
+            s.add(u)
+            out[name] = u.id
+        return link.id, out
+
+
+def test_the_share_dialog_lists_the_active_people_and_groups_by_name_each_with_its_grant(
+    server, admin_client
+):
+    """S10.4, R3.14: the Share dialog offers the active users but its owner, by name, each
+    with their picture, their grant as saved and the groups that give them the item; the
+    active groups by name, an empty one too; and each linked server's active people, by
+    server name then person, a server without people left out. The owner is an admin here,
+    who reads inactive users and groups too, so only the dialog's own choice leaves them out."""
+    from moolakata.store.entities.users import User
+
+    u, _ = setup(server)  # made Jane, John, Bart: not in name order
+    cy = make_user(server, "cy")
+    with server.db.tx(unscoped="test") as s:
+        s.get(User, cy.id).active = False
+        s.get(User, u["john"].id).avatar = "data:image/png;base64,AAAA"
+    zed = make(admin_client, "Group", name="Zed", memberIds=[u["john"].id]).json()
+    alpha = make(admin_client, "Group", name="Alpha", memberIds=[]).json()
+    idle = make(admin_client, "Group", name="Idle", memberIds=[u["bart"].id]).json()
+    saved(change(admin_client, "Group", idle, active=False))
+    zulu, zs = _link_with(server, "Zulu", "The Zs", "Yan", "Wes", "Xia", inactive=("Wes",))
+    _link_with(server, "Able", "Nobody left", "Vic", inactive=("Vic",))
+    unnamed, un = _link_with(server, None, None, "Una")
+    a = new_account(admin_client)
+    john = saved(create(admin_client, "AcShr", targetId=a["id"], userId=u["john"].id,
+                        allow="read", includeReceipts=True))  # fmt: skip
+    empty = saved(create(admin_client, "AcShr", targetId=a["id"], groupId=alpha["id"],
+                         allow="write"))  # fmt: skip
+    zed_share = saved(create(admin_client, "AcShr", targetId=a["id"], groupId=zed["id"],
+                             allow="read"))  # fmt: skip
+    v = admin_client.get(f"/ui/api/shares/account/{a['id']}").json()
+
+    def person(uid, name, **kw):
+        return {"id": uid, "displayName": name, "avatar": None, "allow": "none", "via": [],
+                "shareId": None, "version": 0, "includeReceipts": False, **kw}  # fmt: skip
+
+    via = [{"groupId": zed["id"], "groupName": "Zed", "allow": "read"}]
+    assert v["users"] == [
+        person(u["bart"].id, "Bart"),
+        person(u["jane"].id, "Jane"),
+        person(
+            u["john"].id,
+            "John",
+            avatar="data:image/png;base64,AAAA",
+            allow="read",
+            via=via,
+            shareId=john["id"],
+            version=john["version"],
+            includeReceipts=True,
+        ),
+    ]
+    groups = [(g["name"], g["allow"], g["members"], g["shareId"]) for g in v["groups"]]
+    assert groups == [
+        ("Admins", "none", 1, None),
+        ("Alpha", "write", 0, empty["id"]),
+        ("Zed", "read", 1, zed_share["id"]),
+    ]
+    assert v["links"] == [
+        {"linkId": unnamed, "serverName": "a linked server", "householdName": None,
+         "includeReceipts": False, "users": [person(un["Una"], "Una")]},
+        {"linkId": zulu, "serverName": "Zulu", "householdName": "The Zs",
+         "includeReceipts": False,
+         "users": [person(zs["Xia"], "Xia"), person(zs["Yan"], "Yan")]},
+    ]  # fmt: skip
+
+
+def test_share_these_accounts_too_gives_a_group_what_each_member_cant_see():
+    """S5.1.2: a group the portfolio is shared with gets every account any of its members
+    can't see, each once; a group with no members gets nothing and asks for nothing."""
+    from moolakata.ui.sharing import _share_too
+
+    got = _share_too({"john": ["a", "b"], "bart": ["b", "c"]}, ["empty", "hh"], ["bart"],
+                     {"hh": ["john", "bart"]})  # fmt: skip
+    assert [(x.groupId, x.userId, x.accountIds) for x in got] == [("hh", None, ["a", "b", "c"])]
