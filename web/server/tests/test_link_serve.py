@@ -766,3 +766,110 @@ def test_a_receipt_is_sealed_only_to_a_peer_copys_key(server, jane):
             assert b"".join(sealed.open_sealed(copy, sealed.RECEIPT, way, receipt, f)) == image
     finally:
         path.unlink()
+
+
+def _list_doc(days: list[str], per_day: list[int]) -> tuple[dict, list[dict]]:
+    """An account's transactions document, newest first, `per_day[n % len(per_day)]` records
+    on the nth day, of uneven sizes so a piece's cut falls inside a day as well as between."""
+    on_day = [(d, k) for n, d in enumerate(days) for k in range(per_day[n % len(per_day)])]
+    rows = [
+        {"id": f"Txn_{d}_{k}", "date": d, "payee": "Shop", "memo": "m" * (600 + (i * 37) % 700)}
+        for i, (d, k) in enumerate(on_day)
+    ]
+    doc = {"itemId": "Acct_1", "path": "/transactions?account=Acct_1", "viewer": "",
+           "body": {"items": rows, "total": len(rows), "offset": 0}}  # fmt: skip
+    return doc, rows
+
+
+def _reassembled(pieces: list[dict]) -> list[dict]:
+    """The list as the receiver keeps it (`changes`, S11.4): the first piece replaces the
+    document, each after it puts its records ahead of those before."""
+    rows: list[dict] = []
+    for p in pieces:
+        assert p.get("append") is (True if rows else None)
+        rows = p["body"]["items"] + rows
+    return rows
+
+
+def test_a_long_list_comes_in_pieces_of_whole_days_oldest_first_none_larger_than_a_part():
+    """S11.4: a long list document (an account's transactions, newest first) travels as
+    pieces of whole records up to a date, oldest first, so the copy is usable up to a date
+    while the rest arrives: no day's records are in two pieces, and no piece is larger than a
+    part (each part costs the source one part's memory)."""
+    from moolakata.links import serve
+
+    start = dt.date(2026, 11, 30)
+    days = [(start - dt.timedelta(days=n)).isoformat() for n in range(4000)]
+    doc, rows = _list_doc(days, per_day=[1, 3, 2])
+    assert serve._size(doc) > serve.PART_BYTES, "longer than a part"
+
+    pieces = serve._records(doc)
+    assert len(pieces) > 2
+    # Compared whole but reported in brief: a failing diff of thousands of records is slow.
+    whole = _reassembled(pieces) == rows
+    assert whole, "together, the pieces are the list"
+    for p in pieces:
+        assert {k: v for k, v in p.items() if k not in ("body", "append")} == {
+            k: v for k, v in doc.items() if k != "body"
+        }
+        assert {k: v for k, v in p["body"].items() if k != "items"} == {
+            "total": len(rows),
+            "offset": 0,
+        }
+    assert all(p["body"]["items"] for p in pieces)
+    assert max(serve._size(p) for p in pieces) < serve.PART_BYTES
+    newest_of = [p["body"]["items"][0]["date"] for p in pieces]
+    oldest_of = [p["body"]["items"][-1]["date"] for p in pieces]
+    assert all(newest_of[i] < oldest_of[i + 1] for i in range(len(pieces) - 1)), "whole days"
+
+
+def test_a_long_list_all_of_one_day_is_one_piece():
+    """S11.4: one day's records stay in one piece, however many there are."""
+    from moolakata.links import serve
+
+    for n in range(1500, 1504):
+        doc, _rows = _list_doc(["2026-03-02"], per_day=[n])
+        assert serve._size(doc) > serve.PART_BYTES // 4, "long enough to be cut"
+        pieces = serve._records(doc)
+        assert [len(p["body"]["items"]) for p in pieces] == [n]
+        same = pieces == [doc]
+        assert same, "the document as it is"
+
+
+def test_a_document_that_isnt_a_list_of_records_is_one_piece():
+    """S11.4: only a list document's records are cut into pieces; any other document, however
+    long, travels whole."""
+    from moolakata.links import serve
+
+    long = "x" * serve.PART_BYTES
+    for body in ([long], long, None, {"items": long}, {"text": long}):
+        doc = {"itemId": "Acct_1", "path": "/accounts/Acct_1", "viewer": "", "body": body}
+        assert serve._records(doc) == [doc]
+
+
+def test_an_entry_holding_no_date_travels_first_and_moves_no_parts_date():
+    """S11.4: a large change's documents and files travel oldest to newest, each by the
+    newest date it holds; a file nothing was read from holds none, so it goes first, and a
+    part's `through` is the newest date it has reached."""
+    from moolakata.links import serve
+
+    def doc(path: str, day: str, size: int) -> dict:
+        return {"itemId": "Acct_1", "path": path, "viewer": "",
+                "body": {"id": "Acct_1", "asOf": day, "note": "x" * size}}  # fmt: skip
+
+    unread = {"id": "Rcpt_1", "itemId": "Acct_1", "length": 9, "sha256": "ab" * 32,
+              "thumbnail": None, "meta": {"date": None, "amount": None, "payee": None,
+                                          "text": None, "transactionId": None}}  # fmt: skip
+    newer = doc("/accounts/Acct_1/series", "2025-01-01", 2_000_000)
+    older = doc("/accounts/Acct_1", "2024-05-01", 3_000_000)
+    change = {"seq": 2, "asOf": "2026-11-30T12:00:00+00:00", "full": True, "items": [],
+              "removed": [], "docsRemoved": [], "filesRemoved": [],
+              "docs": [newer, older], "files": [unread]}  # fmt: skip
+    parts = serve.split(change)
+    assert [p["files"] for p in parts] == [[unread], []]
+    got = [([d["path"] for d in p["docs"]], p["progress"]["through"]) for p in parts]
+    assert got == [
+        (["/accounts/Acct_1"], "2024-05-01"),
+        (["/accounts/Acct_1/series"], "2025-01-01"),
+    ]
+    assert [p["docs"] for p in parts] == [[older], [newer]]
