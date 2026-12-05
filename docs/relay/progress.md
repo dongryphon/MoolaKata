@@ -90,3 +90,26 @@ Queued:
 Proof: dongryphon/MoolaKata:47466276472, killed 22, survived 6 (the 6 queued above). A scratch-copy trial beforehand gave the same split.
 
 Doubts: the wallet count's test needs two other accounts (checking and savings) beside one live and one deleted wallet, since with only one other account the `!=` change counts the same 1 (why 51 survived `test_retention.py`'s check). The unnamed password (no setter recorded) is a hand-made secret row; I found no path today that stores one without a setter, but `SecretSet.setBy` is nullable for it and the view must answer it, not fail.
+
+## Batch 19
+
+Files: `web/server/tests/test_settings_routes.py` (one test added, `test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_last_read`). `settings.py` is the same at 849031dd and MojoKata main 242f5840 (note 25: nothing stale). The receipts are uploaded by a user (not the admin) through the API; their reading states, read moments and deletions are set by hand in a tx, as the reader (a worker process) writes them. Nothing stubbed.
+
+Counts: killed 25, standing 0, queued 11, bug 0, still left 0 (36).
+
+Queued:
+- `x__queue__mutmut_15`: equivalent: unread text, the queue count's `unscoped` reason.
+- `x__queue__mutmut_16`: equivalent: unread text, as 15.
+- `x__queue__mutmut_25`: equivalent: unread text, the last run's `unscoped` reason.
+- `x__queue__mutmut_26`: equivalent: unread text, as 25.
+- `x__queue__mutmut_65`: remove: `isinstance(last, str)` is never true: `func.max(Receipt.readAt)` keeps the column's `UtcTimestamp` type, so the value comes back an aware datetime (or None); the `fromisoformat(...).replace(tzinfo=UTC)` branch can go, leaving `lastRun=last`.
+- `x__queue__mutmut_67`: remove: as 65, the unreached branch's `tzinfo`.
+- `x__queue__mutmut_68`: remove: as 65, the unreached branch's `fromisoformat(None)`.
+- `x__database_bytes__mutmut_6`: equivalent: SQLite reads a PRAGMA's keyword and name in any case (note 18: the library ignores the change), "pragma page_count".
+- `x__database_bytes__mutmut_7`: equivalent: as 6, "PRAGMA PAGE_COUNT".
+- `x__database_bytes__mutmut_13`: equivalent: as 6, "pragma page_size".
+- `x__database_bytes__mutmut_14`: equivalent: as 6, "PRAGMA PAGE_SIZE".
+
+Proof: dongryphon/MoolaKata:47470780947, killed 25, survived 11 (the 11 queued above). A scratch-copy trial beforehand gave the same split.
+
+Doubts: the `None` reason changes (5, 20) are killed, not unread text: `unscoped(…, None)` leaves the statement scoped to the admin's session, so the counts miss another user's receipts; the test's receipts are jane's for that. The reader's last run is the latest `readAt` over every receipt, deleted ones included (the code doesn't filter it); the test keeps the latest on a live receipt so it pins neither way.
