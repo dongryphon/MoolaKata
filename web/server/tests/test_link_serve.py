@@ -371,3 +371,122 @@ def test_an_items_files_are_sent_for_the_item_not_for_one_viewer(server, jane):
         (a["id"], f"file:{receipt}", ""): receipt,
         (book["id"], f"file:{form}", ""): form,
     }
+
+
+def _in_both_row_orders(server, read):
+    """`read()` twice: with SQLite's rows turned round where a query asks no order
+    (`reverse_unordered_selects`), then as it gives them, so a result that leans on the order
+    the store happens to give differs in one of the two; the second leaves the connections as
+    they were."""
+    from sqlalchemy import event
+
+    out = []
+    for reverse in ("ON", "OFF"):
+
+        def order(conn, reverse=reverse):
+            conn.exec_driver_sql(f"PRAGMA reverse_unordered_selects = {reverse}")
+
+        event.listen(server.db.engine, "begin", order)
+        try:
+            out.append(read())
+        finally:
+            event.remove(server.db.engine, "begin", order)
+    return out
+
+
+def _upload(jane, name: str, data: bytes) -> dict:
+    """A receipt of Jane's uploaded from `data`: its id, the file's length and its hash."""
+    import hashlib
+
+    up = jane.post("/ui/api/receipts", files={"file": (name, data, "application/octet-stream")})
+    assert up.status_code == 201, up.text
+    return {"id": up.json()["id"], "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+
+def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them(server, jane):
+    """S11.5.1, S14.10.6: an account's receipts cross as those attached to its live
+    transactions and to the account itself, each with its file's type, length and hash, its
+    thumbnail as an image's data URL the other server keeps (S11.9.6.5), and what was read from
+    it: its date, amount, payee and text, and the transaction it is attached to, each None
+    where none is known. A receipt detached, pruned or deleted, or attached only to a deleted
+    transaction or to another account or its transactions, stays home; whatever order the
+    store gives the links in, none of them stops the rest crossing."""
+    import base64
+
+    from edits import detach, edit, remove
+    from test_receipts import png
+
+    from moolakata.links import changes, serve
+    from moolakata.receipts import retention
+    from moolakata.store.entities.receipts import Receipt
+
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    opened = {"type": "checking", "openingBalance": "100.00", "openingDate": "2026-01-01"}
+    a, b = (_made(make(jane, "Acct", name=n, **opened))["id"] for n in ("Checking", "Savings"))
+    spent, more, gone, theirs = (
+        _made(make(jane, "Txn", accountId=acct, date="2026-02-01", amount="-10.00"))
+        for acct in (a, a, a, b)
+    )
+    read = _upload(jane, "read.png", png(color=(1, 30, 30)))
+    # A PDF with no page to draw keeps no thumbnail (S9.5).
+    bare = _upload(jane, "bare.pdf", b"%PDF-1.4\n%no page\n")
+    stay = {
+        n: _upload(jane, f"{n}.png", png(color=(10 + k, 30, 30)))["id"]
+        for k, n in enumerate(("detached", "gone", "pruned", "deleted", "theirs", "savings"))
+    }
+    for receipt, item, kind in (
+        (read["id"], spent["id"], "transaction"),
+        (bare["id"], a, "account"),
+        (stay["detached"], more["id"], "transaction"),
+        (stay["gone"], gone["id"], "transaction"),
+        (stay["pruned"], more["id"], "transaction"),
+        (stay["deleted"], more["id"], "transaction"),
+        (stay["theirs"], theirs["id"], "transaction"),
+        (stay["savings"], b, "account"),
+    ):
+        saved(attach(jane, receipt, item, kind))
+    saved(edit(jane, "Rcpt", f"/ui/api/receipts/{read['id']}", date="2026-01-31",
+               amount="10.00", payee="Corner Shop"))  # fmt: skip
+    saved(detach(jane, stay["detached"], more["id"]))
+    saved(remove(jane, "Txn", jane.get(f"/ui/api/transactions/{gone['id']}").json(), True))
+    with server.db.tx(unscoped="test") as s:
+        # The text is the reader's, written by its worker (S9.8).
+        s.get(Receipt, read["id"]).text = "CORNER SHOP 10.00"
+        retention.mark_pruned(s, [s.get(Receipt, stay["pruned"])], me)
+        # A receipt is deleted only once nothing links to it (S9.7): a deleted one still attached
+        # is made by hand, for the check behind that refusal.
+        deleted = s.get(Receipt, stay["deleted"])
+        deleted.deletedAt, deleted.deletedById = clock.now(), me
+    thumbnail = jane.get(f"/ui/api/receipts/{read['id']}/thumbnail").content
+
+    for got in _in_both_row_orders(server, lambda: serve.receipt_files(server, a)):
+        got = sorted(got, key=lambda f: f["id"])
+        url = {f["id"]: f.pop("thumbnail") for f in got}
+        assert url[bare["id"]] is None
+        assert changes.THUMBNAIL.fullmatch(url[read["id"]])
+        assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
+        known = {"date": "2026-01-31", "amount": "10.00", "payee": "Corner Shop",
+                 "text": "CORNER SHOP 10.00", "transactionId": spent["id"]}  # fmt: skip
+        unknown = dict.fromkeys(("date", "amount", "payee", "text", "transactionId"))
+        want = [
+            {**read, "itemId": a, "contentType": "image/png", "meta": known},
+            {**bare, "itemId": a, "contentType": "application/pdf", "meta": unknown},
+        ]
+        assert got == sorted(want, key=lambda f: f["id"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: a receipt's thumbnail is a WebP (S9.5), but crosses as a data URL "
+    "naming it image/jpeg",
+)
+def test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is(server, jane):
+    """S9.5, S11.5.1: a thumbnail is a small WebP image, and the data URL it crosses as says so."""
+    from moolakata.links import serve
+
+    a = _made(make(jane, "Acct", name="Checking", type="checking", openingBalance="100.00",
+                   openingDate="2026-01-01"))  # fmt: skip
+    receipt = _receipt(jane, 0)
+    saved(attach(jane, receipt, a["id"], "account"))
+    (sent,) = serve.receipt_files(server, a["id"])
+    assert sent["thumbnail"].startswith("data:image/webp;base64,")
