@@ -597,3 +597,46 @@ def test_bitcoin_shows_its_tasks_last_run_the_live_wallets_and_both_certificates
     assert (_when(v["lastRun"]), v["lastError"]) == (at["bitcoin"], "bitcoin failed")
     assert (v["certificate"], v["certificateOffered"]) == ("a" * 64, "b" * 64)
     assert v["password"]["setBy"] is None and v["password"]["setAt"]
+
+
+def test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_last_read(
+    server, admin_client
+):
+    """S16.10: Settings › Receipts' reading queue counts every user's receipts, not only the
+    admin's, each state its own, none deleted, zero for a state none is in; and the reader's
+    last run is the latest moment a receipt was read, none before any was."""
+    import datetime as dt
+
+    from test_receipts import png, upload
+
+    from moolakata.store.entities.receipts import Receipt
+
+    def queue() -> dict:
+        q = admin_client.get("/ui/api/settings/receipts").json()
+        return {k: q[k] for k in ("waiting", "reading", "failed", "read", "lastRun")}
+
+    assert queue() == {"waiting": 0, "reading": 0, "failed": 0, "read": 0, "lastRun": None}
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    ids = [upload(jane, png((10 * n, 20, 30))).json()["id"] for n in range(7)]
+    first = dt.datetime(2026, 10, 13, 8, 0, tzinfo=dt.UTC)
+    last = dt.datetime(2026, 10, 14, 9, 30, 15, tzinfo=dt.UTC)
+    # The reader's writes, by hand: each receipt's state, when it was read, whether deleted.
+    rows = [
+        ("waiting", None, False),
+        ("reading", None, False),
+        ("reading", None, False),
+        ("failed", first, False),
+        ("read", last, False),
+        ("read", first, True),
+        ("waiting", None, True),
+    ]
+    with server.db.tx(unscoped="test") as s:
+        for rid, (state, at, deleted) in zip(ids, rows, strict=True):
+            r = s.get(Receipt, rid)
+            r.readStatus, r.readAt = state, at
+            if deleted:
+                r.mark_deleted(None)
+    got = queue()
+    assert dt.datetime.fromisoformat(got.pop("lastRun")) == last
+    assert got == {"waiting": 1, "reading": 2, "failed": 1, "read": 1}
