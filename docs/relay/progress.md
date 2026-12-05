@@ -130,3 +130,21 @@ Proof: `dongryphon/MoolaKata:47478740627`: killed 24, survived 3 (the three queu
 
 Doubts:
 1. As batch 28's doubt 2: `pairs` runs at import (table declarations), yet it is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate`, nothing counted standing.
+
+## Batch 30
+
+Files: `web/server/tests/test_store.py` (1 test: `test_an_exception_table_is_its_own_columns_and_with_a_prefix_a_records_id_and_times`). `exception` called through `_base` at test time on a fresh `MetaData` swapped in for `_base.metadata` (as batches 28 and 29): one table with a prefix, `not_figures` and a `createdAt` of its own (nullable, so the table's own declaration is seen to win), one with neither; each `info` compared whole, the tables created in an in-memory SQLite and judged by SQLite (`PRAGMA table_xinfo` as a name-keyed map, the CHECK's name and text, good and bad ids, `rowid` present only without a prefix). No stubs.
+
+Counts: killed 54, standing 0, queued 3, bug 0, still left 0 (57).
+
+Queued:
+- `moolakata.store.tables._base.x_exception__mutmut_25`: equivalent: `cols.insert(1, ...)` puts `id` second, not first; column order is no rule (the revisions' comparison, `_clauses` in `test_store.py`, reads a table's columns in whatever order they're written), and the key, CHECK and rowid are the same.
+- `moolakata.store.tables._base.x_exception__mutmut_50`: equivalent: `sqlite_with_rowid=None` writes `WITHOUT ROWID` as `False` does (as batch 28's `record_10`, note 18).
+- `moolakata.store.tables._base.x_exception__mutmut_52`: equivalent: `kw.setdefault("sqlite_with_rowid")` sets None, the same as `_50`.
+
+Proof: `dongryphon/MoolaKata:47482468210`: killed 54, survived 3 (the three queued). A scratch-copy trial of all 57 (the change swapped into `_base.exception` after import, as under mutmut; the unchanged function passed and a deliberately broken one failed first) gave the same split beforehand.
+
+Doubts:
+1. As batch 28's doubt 2: `exception` runs at import (table declarations), yet it is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate`, nothing counted standing.
+2. `_25` is queued `equivalent:` rather than killed by pinning `id` as the first column: say if you'd rather pin the order (every revision writes `id` first, but nothing compares the order).
+3. No `exception(...)` in `src/` passes `**kw`; unlike `record_21`/`pairs_11`, the `**kw` here carries `exception`'s own `sqlite_with_rowid` default, so its changes (`_49`, `_51`, `_53`–`_55`, `_63`) are killed, and no `remove:` is queued for it.
