@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 from conftest import make_user, sign_in
-from edits import giving_plan, make, saved
+from edits import attach, giving_plan, make, saved
 from sqlalchemy import select
 
 from moolakata import clock, exactjson, ids
@@ -169,13 +169,14 @@ def _made(r) -> dict:
     return r.json()
 
 
-def _to_bart(server, *shared: tuple[str, str]) -> str:
-    """A link whose one person, Bart, reads each (kind, id) shared: the link's id."""
+def _to_bart(server, *shared: tuple[str, str], receipts: tuple[str, ...] = ()) -> str:
+    """A link whose one person, Bart, reads each (kind, id) shared, with Include receipts ticked
+    for those in `receipts`: the link's id."""
     with server.db.tx(unscoped="test") as s:
         ours = _link(s, "doe-parents")
         bart = _directory(s, ours, "Bart")["Bart"]
         for kind, item_id in shared:
-            _share(s, kind, item_id, bart, _at(9))
+            _share(s, kind, item_id, bart, _at(9), includeReceipts=item_id in receipts)
     return ours
 
 
@@ -275,3 +276,98 @@ def test_a_giving_plan_travels_under_its_own_year(server, jane):
     assert set(got.get(plan, {})) == {"/giving?year=2025", "/giving/donations?year=2025"}
     assert got[plan]["/giving?year=2025"]["plan"]["id"] == plan
     assert [x["id"] for x in got[plan]["/giving/donations?year=2025"]["items"]] == [gifts[2025]]
+
+
+def _receipt(jane, shade: int) -> str:
+    """A new receipt of Jane's: an image of its own shade, since the same file uploaded again is
+    the receipt already kept."""
+    from test_receipts import png
+
+    image = png(color=(shade, 30, 30))
+    up = jane.post("/ui/api/receipts", files={"file": ("r.png", image, "application/octet-stream")})
+    assert up.status_code == 201, up.text
+    return up.json()["id"]
+
+
+def test_each_shared_item_crosses_with_its_row_as_its_list_shows_its_viewer(server, jane):
+    """S11.3.1, S11.4: an item travels with its row (path "") as its kind's list answers its
+    viewer here: an account's, a portfolio's, a budget's, a projection's and a gift plan's."""
+    a = _made(make(jane, "Acct", name="Checking", type="checking", openingBalance="100.00",
+                   openingDate="2026-01-01"))  # fmt: skip
+    p = _made(make(jane, "Portf", name="Mine", accountIds=[a["id"]]))
+    b = _made(make(jane, "Bdgt", name="Household", accountIds=[a["id"]]))
+    grow = {"target": 50000, "date": "2030-01-01", "monthly": 100, "fees": 0.1}
+    pr = _made(make(jane, "Prjct", name="Grow", goal="savings",
+                    builtOn={"kind": "accounts", "ids": [a["id"]]}, inputs=grow))  # fmt: skip
+    g = _made(make(jane, "GfPln", name="Lisa Doe", sex="female"))
+    kinds = (("account", a), ("portfolio", p), ("budget", b), ("projection", pr), ("gift-plan", g))
+    got = _documents(server, _to_bart(server, *((k, x["id"]) for k, x in kinds)))
+    assert {i: (got[i][""]["id"], got[i][""].get("name")) for i in got} == {
+        a["id"]: (a["id"], "Checking"),
+        p["id"]: (p["id"], "Mine"),
+        b["id"]: (b["id"], "Household"),
+        pr["id"]: (pr["id"], "Grow"),
+        g["id"]: (g["id"], None),
+    }
+    assert got[g["id"]][""]["personName"] == "Lisa Doe"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: `_rows` reads the tax books' list as a list, but it answers a "
+    "BooksView (its books and those waiting), so a shared tax book never crosses with its row",
+)
+def test_a_shared_tax_book_crosses_with_its_row(server, jane):
+    """S11.3.1.3, S11.4: a tax book travels as its own rows, the book's among them: its row as
+    the tax books' list shows it to its viewer here."""
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    t = _made(make(jane, "TaxBk", year=2025, filers=[me]))
+    got = _documents(server, _to_bart(server, ("tax-book", t["id"])))
+    assert (got[t["id"]][""]["id"], got[t["id"]][""]["year"]) == (t["id"], 2025)
+
+
+def test_a_gifts_documents_cross_only_with_include_receipts(server, jane):
+    """S11.3.1.1.3, S11.5.1: a gift plan's gifts cross with their documents when its share
+    includes receipts, and with none when it doesn't."""
+    plans = {n: _made(make(jane, "GfPln", name=n, sex="female")) for n in ("Lisa Doe", "Meg Doe")}
+    docs = {}
+    for shade, (n, plan) in enumerate(plans.items()):
+        docs[n] = _receipt(jane, shade)
+        _made(make(jane, "Gift", description=f"For {n}", people=[plan["personId"]],
+                   status="given", cost="40.00", receiptIds=[docs[n]]))  # fmt: skip
+    lisa, meg = plans["Lisa Doe"]["id"], plans["Meg Doe"]["id"]
+    ours = _to_bart(server, ("gift-plan", lisa), ("gift-plan", meg), receipts=(lisa,))
+    got = _documents(server, ours)
+    sent = {
+        i: [
+            (x["description"], [d["id"] for d in x["documents"]])
+            for x in got[i][f"/gifts?person={i}"]["items"]
+        ]
+        for i in (lisa, meg)
+    }
+    assert sent == {lisa: [("For Lisa Doe", [docs["Lisa Doe"]])], meg: [("For Meg Doe", [])]}
+
+
+def test_an_items_files_are_sent_for_the_item_not_for_one_viewer(server, jane):
+    """S11.5.1, S11.4: an account's receipts and a tax book's document files cross with
+    Include receipts as the item's, kept for no one viewer (viewer ""), so taking one of its
+    people off never reads as its files being taken back."""
+    from moolakata.links import serve
+
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    a = _made(make(jane, "Acct", name="Checking", type="checking", openingBalance="100.00",
+                   openingDate="2026-01-01"))  # fmt: skip
+    t = _made(make(jane, "Txn", accountId=a["id"], date="2026-02-01", amount="-10.00"))
+    receipt = _receipt(jane, 0)
+    saved(attach(jane, receipt, t["id"]))
+    book = _made(make(jane, "TaxBk", year=2025, filers=[me]))
+    form = _receipt(jane, 1)
+    _made(make(jane, "TxDoc", bookId=book["id"], form="W-2", issuer="Acme Corp", receiptId=form))
+    ours = _to_bart(server, ("account", a["id"]), ("tax-book", book["id"]),
+                    receipts=(a["id"], book["id"]))  # fmt: skip
+    _, docs = serve.work_out(server, ours)
+    files = {k: v["id"] for k, v in docs.items() if k[1].startswith("file:")}
+    assert files == {
+        (a["id"], f"file:{receipt}", ""): receipt,
+        (book["id"], f"file:{form}", ""): form,
+    }
