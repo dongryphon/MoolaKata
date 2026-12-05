@@ -113,3 +113,40 @@ Doubts:
 - `x_label__mutmut_1`'s `shape:` rests on reading `ui/imports.py` and `ledger/lots.py` (a statement's rows, a snapshot's `_snapshot`), not on a tried import.
 - `x_closing_filing__mutmut_19` is killed by an amended return dated before its original: no save refuses that date order. If the owner means an amendment's day to follow its original's, that becomes a refusal to add, and the test stays right either way.
 - `closing_filing`'s `f.filedOn or f.createdAt.date()`: a save refuses a filed or accepted return without its day (`filed-on-missing`), so the fallback to the day entered is never used; no survivor of this batch hangs on it.
+
+## Batch 4
+
+Notes 25: `taxes/closed.py`, `taxes/exports.py` and `ui/taxes.py` are the same at 849031dd and MojoKata main (242f5840), so nothing is stale.
+
+Files: `web/server/tests/test_filed_years.py` (added `test_a_routes_refusal_names_the_move_its_amounts_and_to_close_a_deleted_account_instead`, a write in Jane's own `db.tx` deleting an account, as a route outside the save would; `test_a_confirmed_move_is_recorded_on_each_book_it_moved_by_its_writer`, a confirmed write in Jane's `db.tx` moving two filed years, 2024 and 2025, each on its own joint book, read back after the session closed; `test_a_books_unsettled_changes_are_its_own_live_ones_in_the_order_made`, hand-made changes stored out of order, another book's, a settled and a deleted one, in an unscoped session); `web/server/tests/test_taxbooks.py` (added `test_a_book_lists_both_filers_once_one_is_made_inactive`, with helper `_inactive_filer`, and the bug's `test_a_filer_made_inactive_keeps_their_name_on_the_book`, xfail). No stubs.
+
+Counts (36): killed 22, standing 0, queued 13, bug 1, still left 0.
+
+Queued:
+
+- `moolakata.taxes.closed.x_check__mutmut_14`, `_15`, `_61`, `_62`, `_163`, `_164` (lines 325, 342, 374, the `as_server` reasons' words): equivalent: unread text: `scope_server` only refuses an empty reason and keeps it in `info`; nothing reads it back.
+- `moolakata.taxes.closed.x_check__mutmut_57`, `_159` (lines 342, 374, `expire=False` → `None`): equivalent: `as_server` reads `expire` only for truth (`if expire:`).
+- `moolakata.taxes.exports.x_pdf__mutmut_52` (line 171, `rfind(" ", None, 100)`): equivalent: `str.rfind` takes a start of None as 0.
+- `moolakata.taxes.exports.x_pdf__mutmut_59` (line 171, `rfind(" ", 1, 100)`): equivalent: it differs only for a line whose one space before the 100th character is its first, where 0 and -1 are both not past the 40th, so both cut at 100.
+- `moolakata.taxes.exports.x__escape__mutmut_7` (`"cp1252"` → `"CP1252"`): equivalent: Python's codec names are case-insensitive.
+- `moolakata.ui.taxes.x__filers__mutmut_14` (line 89, a sex not read defaulting to None for ""): equivalent: `couple_key` compares the sex only with `"male"`, and neither is.
+- `moolakata.ui.taxes.x__filers__mutmut_24` (line 89, the same default as `"XXXX"`): equivalent: the tool's placeholder (notes 13b), and only `"male"` is compared.
+
+Also queued, though killed (notes item 3):
+
+- `moolakata.taxes.closed.x_check__mutmut_137`, `_139` (line 369, `refusal(by_year, None)` / without `gone`): remove: an account is deleted only through the save (`ui/accounts._account_delete`), which turns the 409 into `question(moves, accountDeleted)` and drops the refusal's words, so a refusal's account-deleted words reach no one today. Killed by a direct write deleting an account in a user's `db.tx`. Keep them as the route's statement (S2.8.2), or pass `False` (with batch 2's `refusal` default).
+
+Bug:
+
+- `moolakata.ui.taxes.x__filers__mutmut_50` (line 92, the name of a filer not read `"?"` → `"XX?XX"`): bug: a filer made inactive is named "?" on their book to the other filer (Jane's list shows "2026 · ? & Jane (joint)"), as her session can't read an inactive user's `User` (`AccessUser` is active users only) nor so their person's sex; R3.14 says a record naming an inactive user keeps showing their name. `test_taxbooks.py::test_a_filer_made_inactive_keeps_their_name_on_the_book`, `xfail(strict=True, reason="mutation bug: a filer made inactive is named '?' on their book to the other filer")`. Once fixed, the `"?"` defaults (lines 90, 92) may be unreachable: then `remove:`.
+
+Killed: `x_check__mutmut_60`, `_162`, `_165` (`expire` left to its default or `True`: what the write made no longer reads once its session closes, `DetachedInstanceError`); `_128` (by batch 3's `test_a_closed_years_question_offers_the_button_its_write_named`; the records predate it); `_137`, `_139`, `_141`, `_142`, `_146` (the refusal's whole words and extra); `_155`, `_180`, `_185` (who made each move, notes 13a); `_167`, `_169` (two books moved in one write: without the key, sorting compares two `TaxBook`s and fails); `x_unsettled__mutmut_7`, `_9`, `_3` (another book's change, a deleted one: the code's own filter, notes 22; oldest first, stored the other way round); `x__filers__mutmut_36`, `_38`, `_47`, `_49` (an inactive filer's name missing: `couple_key` or `Filer` fails, the list answers 500), `_39` (with `"XX?XX"` the unread name sorts after Jane's).
+
+Proof: `dongryphon/MoolaKata:47478543598`, killed 22, survived 9, not run 5 (about an hour and three quarters). Every one counted killed shows killed. The 9 survived and 5 not run (`x_check__mutmut_14`, `_15`, `_57`, `_61`, `_62`) are the 13 queued and the 1 bug above; the round's records already show the not-run ones surviving.
+
+Doubts:
+
+- Tried each change first on a scratch copy of `src/moolakata` (notes items 1 and 30; the unchanged copy passed first, the copy deleted after): exactly the 22 counted killed were killed, and `_filers__mutmut_50` survived.
+- `x__filers__mutmut_39` is killed by the inactive filer's place, John first. Today that holds because the unread name `"?"` sorts before "jane", not because John's sex is read (it isn't: his person is out of Jane's reach too, so he sorts as one of no known sex). The assertion is the rule (S10.10.7, men first) and stays right once the bug is fixed.
+- `test_a_confirmed_move_is_recorded_on_each_book_it_moved_by_its_writer` kills the `expire` changes by reading what the write made after its `db.tx` closed (`DetachedInstanceError` when expired), which is the rule `as_server`'s comment states ("what the request made is still read after its commit"). I didn't find a route that reads its records after its write commits on today's paths, which may be why the round showed them surviving.
+- The bug's reach: any reader who isn't an admin, for a book whose other filer was made inactive (Tax › books list, and `_one_a_year`'s refusal, "with ?"). A fix likely reads the filers' names and sex as the server (R3.14: the name and no more).
