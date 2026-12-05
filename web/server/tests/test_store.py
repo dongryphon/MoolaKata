@@ -2594,3 +2594,62 @@ def test_a_change_the_users_access_doesnt_allow_is_refused_by_name(db):
             "write-refused",
             f"This change needs {wants} on a Account the user can't.",
         )
+
+
+def test_a_record_table_has_its_prefixed_id_its_counters_from_1_its_times_and_no_rowid(
+    monkeypatch,
+):
+    """schema.md §2: a record's id is its prefix, `_` and 26 characters, held by a CHECK under
+    the name the revisions give it (`ck_<Table>_id`), in a WITHOUT ROWID table; `version` and
+    each other counter start at 1, and none of them nor `createdAt` and `updatedAt` is ever
+    empty. Its `info` names its prefix, soft deletes and how it is seen (§7)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from moolakata.store.tables import _base
+
+    md = MetaData(naming_convention=_base.NAMING)
+    monkeypatch.setattr(_base, "metadata", md)  # a table of its own, out of the app's schema
+    Table("User", md, Column("id", Text, primary_key=True))
+    thing = record(
+        "Thing", "Thng", Column("name", Text), seen=Seen.server(), counters=("versionBackEnd",)
+    )
+    assert thing.metadata is md
+    assert thing.info == {"prefix": "Thng", "softDelete": True, "seen": Seen.server()}
+    engine = create_engine("sqlite://")
+    md.create_all(engine)
+    good = "Thng_" + "0" * 26
+    with engine.begin() as c:
+        # (name, type, notnull, default) of each column the record keeps (schema.md §2).
+        kept = {"version", "versionBackEnd", "createdAt", "updatedAt"}
+        assert [
+            (r.name, r.type, r.notnull, r.dflt_value)
+            for r in c.execute(text("PRAGMA table_xinfo('Thing')"))
+            if r.name in kept
+        ] == [
+            ("version", "INTEGER", 1, "1"),
+            ("versionBackEnd", "INTEGER", 1, "1"),
+            ("createdAt", "TEXT", 1, None),
+            ("updatedAt", "TEXT", 1, None),
+        ]
+        made = c.scalar(text("SELECT sql FROM sqlite_master WHERE name = 'Thing'"))
+        assert """CONSTRAINT "ck_Thing_id" CHECK (id GLOB 'Thng_*' AND length(id) = 31)""" in made
+        c.execute(
+            text(
+                'INSERT INTO Thing (id, "createdAt", "updatedAt") VALUES'
+                " (:id, '2026-03-02T10:00:00.000000Z', '2026-03-02T10:00:00.000000Z')"
+            ),
+            {"id": good},
+        )
+        assert c.execute(text('SELECT version, "versionBackEnd" FROM Thing')).one() == (1, 1)
+    with pytest.raises(OperationalError, match="no such column: rowid"), engine.begin() as c:
+        c.execute(text("SELECT rowid FROM Thing"))
+    for bad in ("Thng_" + "0" * 25, "Thng_" + "0" * 27, "Othr_" + "0" * 26, "Thng-" + "0" * 26):
+        with pytest.raises(IntegrityError, match="ck_Thing_id"), engine.begin() as c:
+            c.execute(
+                text(
+                    'INSERT INTO Thing (id, "createdAt", "updatedAt") VALUES'
+                    " (:id, '2026-03-02T10:00:00.000000Z', '2026-03-02T10:00:00.000000Z')"
+                ),
+                {"id": bad},
+            )
