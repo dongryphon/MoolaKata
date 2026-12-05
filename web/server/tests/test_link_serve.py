@@ -602,3 +602,167 @@ def test_a_document_hashes_as_its_content_whatever_order_its_keys_were_made_in()
     turned = {"total": exactjson.loads("70.00"), "rows": [{"y": [2, 3], "x": 1}], "id": "a"}
     assert serve._hash(body) == serve._hash(turned)
     assert serve._hash(body) != serve._hash({**body, "total": exactjson.loads("70.01")})
+
+
+def _paired(server, link_id: str, copy_key: bool = True):
+    """The link paired with a peer: its link key and, unless not yet sent, its copy's access
+    key set, as a pairing leaves them, and this server's link key made. Returns the copy's
+    private key and the direction this server seals for it."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    from moolakata.links import keys
+    from moolakata.store.entities.links import Link
+
+    peer = keys.raw_public(Ed25519PrivateKey.generate().public_key())
+    copy = X25519PrivateKey.generate()
+    with server.db.tx(unscoped="test") as s:
+        link = s.get(Link, link_id)
+        link.peerKey = keys.b64(peer)
+        if copy_key:
+            raw = copy.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+            link.peerCopyKey = keys.b64(raw)
+    _, own = keys.own_public(server)
+    return copy, keys.direction(own, keys.fingerprint(peer))
+
+
+def _opened(server, link_id: str, peer, have: int, full: bool = False) -> list[dict]:
+    """The changes the link sends a peer that holds `have`, opened as its copy opens them."""
+    from moolakata.links import changes, keys, serve
+
+    copy, way = peer
+    return [
+        changes.open_part(copy, part, way, keys.unb64(part["sealed"]))
+        for part in serve.change_for(server, link_id, have, full)
+    ]
+
+
+def _bart_and_lisa(server, jane) -> dict[str, str]:
+    """Jane's Checking, a receipt attached to it, shared with Bart, with Include receipts, and
+    with Lisa, and her portfolio Mine shared with Bart, over one link: their ids by name."""
+    a = _made(make(jane, "Acct", name="Checking", type="checking", openingBalance="100.00",
+                   openingDate="2026-01-01"))["id"]  # fmt: skip
+    p = _made(make(jane, "Portf", name="Mine", accountIds=[a]))["id"]
+    receipt = _receipt(jane, 0)
+    saved(attach(jane, receipt, a, "account"))
+    with server.db.tx(unscoped="test") as s:
+        link = _link(s, "doe-parents")
+        remote = _directory(s, link, "Bart", "Lisa")
+        _share(s, "account", a, remote["Bart"], _at(9), includeReceipts=True)
+        _share(s, "account", a, remote["Lisa"], _at(10))
+        _share(s, "portfolio", p, remote["Bart"], _at(11))
+    return {"link": link, "account": a, "portfolio": p, "receipt": receipt}
+
+
+def _unshare(server, kind: str, item_id: str, remote_id: str) -> None:
+    """The item's share with the link's person `remote_id` taken off."""
+    from moolakata.store.entities.sharing import SHARE_ENTITIES
+
+    with server.db.tx(unscoped="test") as s:
+        user = s.scalars(select(User).where(User.remoteId == remote_id)).one()
+        share = SHARE_ENTITIES[kind]
+        s.scalars(select(share).where(share.targetId == item_id, share.userId == user.id)).one()\
+            .mark_deleted(None)  # fmt: skip
+
+
+def test_a_link_sends_each_change_once_naming_the_items_it_touches(server, jane):
+    """S11.4, link-protocol.md §4.4: the first change carries every shared item, each with
+    its kind, name, owner, when it was shared, its people, whether it includes receipts and
+    the link's version it reaches, and every document and file; then nothing until something
+    changes, and a change carries only what did: a person taken off an item sends that item's
+    row again and those of its documents worked out for them as removed, and a file taken off
+    sends its id as removed, never as a document."""
+    from edits import detach
+
+    from moolakata.links import serve
+
+    made = _bart_and_lisa(server, jane)
+    link, a, p, receipt = made["link"], made["account"], made["portfolio"], made["receipt"]
+    peer = _paired(server, link)
+    _, docs = serve.work_out(server, link)
+
+    (first,) = _opened(server, link, peer, 0, full=True)
+    assert (first["seq"], first["full"], first["removed"]) == (1, True, [])
+    row = {"kind": "account", "name": "Checking", "ownerName": "Jane",
+           "sharedAt": _at(9).isoformat(), "includeReceipts": True}  # fmt: skip
+    assert {it["id"]: it for it in first["items"]} == {
+        a: {"id": a, **row, "viewers": ["bart", "lisa"], "version": 1},
+        p: {"id": p, "kind": "portfolio", "name": "Mine", "ownerName": "Jane",
+            "sharedAt": _at(11).isoformat(), "viewers": ["bart"], "includeReceipts": False,
+            "version": 1},
+    }  # fmt: skip
+    sent = {(d["itemId"], d["path"], d["viewer"]) for d in first["docs"]}
+    assert sent == {k for k in docs if not k[1].startswith("file:")}
+    assert [f["id"] for f in first["files"]] == [receipt]
+    assert (first["docsRemoved"], first["filesRemoved"]) == ([], [])
+
+    assert _opened(server, link, peer, 1) == []
+
+    _unshare(server, "account", a, "lisa")
+    (taken_off,) = _opened(server, link, peer, 1)
+    assert (taken_off["seq"], taken_off["full"], taken_off["removed"]) == (2, False, [])
+    assert taken_off["items"] == [{"id": a, **row, "viewers": ["bart"], "version": 2}]
+    assert (taken_off["docs"], taken_off["files"], taken_off["filesRemoved"]) == ([], [], [])
+    lisas = sorted(k[1] for k in docs if k[2] == "lisa")
+    assert lisas
+    assert taken_off["docsRemoved"] == [{"itemId": a, "path": x, "viewer": "lisa"} for x in lisas]
+
+    saved(detach(jane, receipt, a))
+    (detached,) = _opened(server, link, peer, 2)
+    assert (detached["files"], detached["filesRemoved"]) == ([], [receipt])
+    assert detached["docsRemoved"] == []
+
+
+def test_a_paused_link_sends_what_was_taken_off_and_counts_each_once(server, jane):
+    """S11.4, link-protocol.md §4.3.6: while paused, a link sends the items no longer shared
+    with its people and those still shared that name fewer of them, signed, at every exchange
+    until the resume; each is named for Activity only the first time it is sent."""
+    from moolakata.links import changes, keys, serve
+
+    made = _bart_and_lisa(server, jane)
+    link, a, p = made["link"], made["account"], made["portfolio"]
+    peer = _paired(server, link)
+    assert len(_opened(server, link, peer, 0, full=True)) == 1
+    assert serve.removals_for(server, link) == (None, [])
+
+    _unshare(server, "account", a, "lisa")
+    _unshare(server, "portfolio", p, "bart")
+    want = {"seq": 1, "asOf": T0.isoformat(), "removed": [p],
+            "narrowed": [{"id": a, "viewers": ["lisa"]}]}  # fmt: skip
+    first, newly = serve.removals_for(server, link)
+    changes.verify(keys.own_public(server)[0], first)
+    assert ({k: v for k, v in first.items() if k != "signature"}, newly) == (want, sorted([a, p]))
+    again, newly = serve.removals_for(server, link)
+    assert (again, newly) == (first, [])
+
+
+def test_a_receipt_is_sealed_only_to_a_peer_copys_key(server, jane):
+    """S11.9.6, S11.5.1: a receipt crosses sealed to the peer's copy key, opening there to its
+    own bytes, with the sealed file's hash to sign; with no copy key yet, or no such receipt,
+    nothing is sealed."""
+    import hashlib
+
+    from test_receipts import png
+
+    from moolakata.links import changes, sealed, serve
+
+    image = png(color=(7, 30, 30))
+    receipt = _upload(jane, "r.png", image)["id"]
+    with server.db.tx(unscoped="test") as s:
+        link = _link(s, "doe-parents")
+    _paired(server, link, copy_key=False)
+    with pytest.raises(changes.ChangeError, match=r"^the peer's copy has no access key yet$"):
+        serve.sealed_receipt(server, link, receipt)
+    copy, way = _paired(server, link)
+    # The route refuses it as not shared (S11.5.1), whatever the error's words.
+    with pytest.raises(changes.ChangeError):
+        serve.sealed_receipt(server, link, "Rcpt_00000000000000000000000000")
+
+    path, digest = serve.sealed_receipt(server, link, receipt)
+    try:
+        assert hashlib.sha256(path.read_bytes()).hexdigest() == digest
+        with open(path, "rb") as f:
+            assert b"".join(sealed.open_sealed(copy, sealed.RECEIPT, way, receipt, f)) == image
+    finally:
+        path.unlink()
