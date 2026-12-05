@@ -72,3 +72,21 @@ Queued:
 Proof: dongryphon/MoolaKata:47461246198, killed 27, survived 11 (the 11 queued above). A scratch-copy trial beforehand gave the same split.
 
 Doubts: the eight problem code/words changes (55–64, 60–69) could instead be killed by a direct test of the convention `refuse_all` states ("the problem's own code and words are the first refusal's, for a caller that reads them"), or the two raises could become `refuse_all([error])`; I queued them since no caller reads them. The egress test asserts only what a save must add (the SMTP host; the explorer once a wallet exists), never that an unrelated save leaves the guard alone, as a real guard always matches Settings.
+
+## Batch 18
+
+Files: `web/server/tests/test_settings_routes.py` (three tests added: `test_a_setting_put_back_to_its_default_records_who_did`, `test_email_shows_the_mail_tasks_last_run_and_a_password_set_by_no_one_named`, `test_bitcoin_shows_its_tasks_last_run_the_live_wallets_and_both_certificates`; `remove` now imported at the top from `edits`). `settings.py` is the same at 849031dd and MojoKata main (note 25: nothing stale). The task runs (`TaskRun` rows for "mail" and "bitcoin"), the unnamed password (`secrets.put` with no setter) and the two certificate settings (`settings.put`, as the bitcoin sync and trust route write them) are hand-made rows; the wallets go through the save. Nothing stubbed.
+
+Counts: killed 22, standing 0, queued 6, bug 0, still left 0 (28).
+
+Queued:
+- `x__setting_delete__mutmut_4`: equivalent: the `ctx.verify` key only runs the reading check once per save (as batch 16's 129–142); with None, a save that also changes another reading setting runs `_reading_after` twice, and its `ctx.after("reading")` keeps the first one's work, so no output differs.
+- `x__setting_delete__mutmut_8`: equivalent: as 4, "XXreadingXX".
+- `x__setting_delete__mutmut_9`: equivalent: as 4, "READING".
+- `x__setting_read__mutmut_11`: equivalent: `_setting_current` never reads its `ctx`; the parameter is `save.Kind`'s `current` signature, so it can't be removed.
+- `x__bitcoin_view__mutmut_55`: equivalent: unread text, the wallet count's `unscoped` reason.
+- `x__bitcoin_view__mutmut_56`: equivalent: unread text, as 55.
+
+Proof: dongryphon/MoolaKata:47466276472, killed 22, survived 6 (the 6 queued above). A scratch-copy trial beforehand gave the same split.
+
+Doubts: the wallet count's test needs two other accounts (checking and savings) beside one live and one deleted wallet, since with only one other account the `!=` change counts the same 1 (why 51 survived `test_retention.py`'s check). The unnamed password (no setter recorded) is a hand-made secret row; I found no path today that stores one without a setter, but `SecretSet.setBy` is nullable for it and the view must answer it, not fail.
