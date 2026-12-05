@@ -191,3 +191,49 @@ count is killed 38, queued 3; this batch's killed 32, queued 8):
 - `x_document_files__mutmut_33`: remove: the `contentType` key (#829); renamed "XXcontentTypeXX".
 - `x_document_files__mutmut_34`: remove: the `contentType` key (#829); renamed "contenttype".
 - `x_document_files__mutmut_35`: remove: the `contentType` key (#829); renamed "CONTENTTYPE".
+
+## Batch 40
+
+`serve.change_for` (24), `serve.removals_for` (2) and `serve.sealed_receipt` (10). Their code is the same at 849031dd and MojoKata main (notes 25). First, in its own commit (92ad3f6e), batches 38 and 39's tests stopped pinning `contentType` (the Ruling under batch 39).
+
+Files: `web/server/tests/test_link_serve.py` (`_paired` sets a link's peer key and copy key and makes this server's link key; `_opened` opens what `change_for` sends as the copy does; `_bart_and_lisa`, `_unshare`).
+
+Counts (36): killed 24, standing 0, queued 12, bug 0, still left 0.
+
+Killed: by `test_a_link_sends_each_change_once_naming_the_items_it_touches` (`change_for` all
+but 106, 126, 133: Jane's account, with a receipt and Include receipts, shared with Bart and
+Lisa, and her portfolio with Bart, on a link paired with a hand-made peer and copy key; each
+change opened with the copy's key (`changes.open_part`). The first, full: every item's whole
+row (kind, name, owner, sharedAt, viewers, includeReceipts, version 1), every document and the
+file; then nothing for the same `have`; Lisa's share taken off: only the account's row again
+(viewers Bart, version 2), no docs or files, and Lisa's documents in `docsRemoved` by item,
+path and viewer; the receipt detached: its id in `filesRemoved`, `docsRemoved` empty),
+`test_a_paused_link_sends_what_was_taken_off_and_counts_each_once` (`removals_for` 34, 36: an
+item unshared and one narrowed, the signed change whole, newly both; asked again, the same
+change and newly none) and `test_a_receipt_is_sealed_only_to_a_peer_copys_key` (`sealed_receipt`
+25: with no copy key the refusal's text, with no such receipt a ChangeError; and the sealed file
+opening with the copy's key to the receipt's bytes, its hash the digest). Tried first on a
+scratch copy of `moolakata` (notes 1, 30; a broken copy failed first): these 24 failed, the 12
+below passed. Nothing stubbed: the peer's keys are set on the hand-made link as a pairing
+leaves them.
+
+Queued:
+- `x_change_for__mutmut_106`: remove: `items.values() if full else item_rows`: a full change empties `sent`, so `item_rows` already holds every item; the branch only changes the items' order on a full change (`every_share`'s order, not declared, against `item_rows`' by id), which only Activity reads (its first 20 names, `receive.shares_of`). Dropping it gives a full change the same declared order as the others (notes 16a).
+- `x_change_for__mutmut_126`: remove: `docs if full else changed_docs`: a full change empties `sent`, so every document's hash differs from none and `changed_docs` already holds every document, in `docs`' order; the two lists are the same.
+- `x_change_for__mutmut_133`: remove: `docs if full else changed_files`: the same, for files.
+- `x_sealed_receipt__mutmut_33`: equivalent: unread name: the scratch folder `links-out` is read only through the path returned, which its two callers stream or send and then remove; no requirement names it and nothing else looks there.
+- `x_sealed_receipt__mutmut_34`: equivalent: unread name: the same, the folder upper-cased.
+- `x_sealed_receipt__mutmut_38`: mark: the scratch file's random name's length (`token_hex(12)`), a value no requirement names (notes 14); `None` gives 32 bytes.
+- `x_sealed_receipt__mutmut_39`: mark: the same, 13 bytes.
+- `x_sealed_receipt__mutmut_40`: equivalent: unread name: the scratch file's `.mkr` suffix; the file is only opened through the path returned and removed once sent, and no sweep reads `links-out`.
+- `x_sealed_receipt__mutmut_41`: equivalent: unread name: the same, `.MKR`.
+- `x_sealed_receipt__mutmut_74`: mark: the chunk size the sealed file is hashed in (`1 << 16`), a tuning value (notes 14); `read(None)` reads it whole, the same hash.
+- `x_sealed_receipt__mutmut_76`: mark: the same, `2 << 16`.
+- `x_sealed_receipt__mutmut_77`: mark: the same, `1 << 17`.
+
+Proof: `dongryphon/MoolaKata:47476356558`, success: killed 24, survived 12 (exactly the 12 queued).
+
+Doubts for the coordinator:
+- 106: on a full change the items keep `every_share`'s order, not declared (notes 16a); on any other they are sorted by id. Only Activity's "first 20 names" reads the order. I queued the branch as `remove:` rather than writing an xfail for an order no requirement names; the owner may prefer "a change's items by id" pinned once the branch goes.
+- Seen on the way, not survivors: `sealed_receipt` answers a missing receipt with "the peer's copy has no access key yet" (the route only reaches it after `allowed_file`, so a peer never sees it; `manage._deliver_file` could). Its read transaction also makes this server's link key if none exists yet (`keys.public_of`), which a read transaction can't write; it's only reached after a pairing has made the key, so the test makes it first (`_paired`).
+- A sealed file left in `links-out` by a crash between writing and sending is never swept (nothing else reads the folder); it is sealed to the peer, so nothing readable stays, only space.
