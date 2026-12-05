@@ -47,8 +47,7 @@ Doubts for the coordinator:
 
 Files: `web/server/tests/test_link_serve.py`.
 
-Counts (24): killed 20, standing 0, queued 4 (all `bug:`), bug 4, still left 0. (The four are
-the batch's bug items, counted once: killed 20 + bug 4 = 24.)
+Counts (24): killed 20, standing 0, queued 0, bug 4, still left 0.
 
 Killed: by `test_each_kind_sends_the_documents_its_screens_read_as_its_viewer_reads_them`
 (an account, portfolio, budget, tax book and projection of Jane's, made through the save, shared
