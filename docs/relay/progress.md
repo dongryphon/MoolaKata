@@ -74,3 +74,21 @@ Doubts:
 2. `_nested_2`/`_3` are killed by a direct test of its rule (whether a statement holds a select), though through `_woven` every answer is the same without it (as `_woven_9` shows): it only spares a copy of each plain read. No `remove:` queued; say if you want one.
 3. `Seen.root`/`child`/`rule` (23) are killed, not standing as import-time code: the shorthands are plain functions a test can call, so a direct test reaches each change in force; no mark added.
 4. Doubt 1 is filed as #825: `test_store.py`'s `test_a_users_read_guards_a_join_nested_on_a_joins_right_side` states it, `xfail(strict=True, reason="#825: ...")`.
+
+## Batch 27
+
+Files: `web/server/tests/test_store.py` (batch 26's `test_seens_shorthands_make_each_kind_with_its_parts_and_defaults` extended with `shares`, `per_user`, `relation`, `household`, `admin` and `server`; 2 new tests: `test_a_soft_deleting_tables_deleted_is_virtual_from_its_time_and_who_needs_the_time`, `test_a_fields_counter_is_its_declaration_else_the_rows_version_and_none_without_one`). Hand-made `MetaData` tables built with `soft_delete`, `versioned` and `counter_of`, the soft-delete one created in an in-memory SQLite and judged by SQLite itself (`PRAGMA table_xinfo`, `foreign_key_list`, `sqlite_master`, a refused insert); no stubs.
+
+Counts: killed 34, standing 0, queued 4, bug 0, still left 0 (38).
+
+Queued:
+- `moolakata.store.tables._base.x_soft_delete__mutmut_10`: equivalent: `Computed(..., persisted=None)` drops the `VIRTUAL` keyword, and SQLite makes a generated column virtual by default: the same table (`table_xinfo` hidden 2), note 18.
+- `moolakata.store.tables._base.x_soft_delete__mutmut_12`: equivalent: as `_10` (`persisted` left out is None).
+- `moolakata.store.tables._base.x_soft_delete__mutmut_22`: equivalent: a column with a `ForeignKey` and no type takes its target's (`User.id`, TEXT); SQLite gets the same `"deletedById" TEXT`.
+- `moolakata.store.tables._base.x_soft_delete__mutmut_25`: equivalent: as `_22` (type left out).
+
+Proof: `dongryphon/MoolaKata:47471196766`: killed 34, survived 4 (the four queued). A scratch-copy trial of all 38 gave the same split beforehand.
+
+Doubts:
+1. As batch 26's doubt 3: the shorthands, `soft_delete` and `versioned` run at import (table declarations), yet each is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate` added, nothing counted standing.
+2. `soft_delete_38`/`_39` (the CHECK's name) are killed by pinning `ck_<Table>_deleted_by`: schema.md names no constraint, but every revision creates the CHECK under that name (`op.f("ck_<Table>_deleted_by")`), so a declaration under another name would drift from the database the revisions build. Say if you'd rather queue them `equivalent:`.
