@@ -113,3 +113,13 @@ Queued:
 Proof: dongryphon/MoolaKata:47470780947, killed 25, survived 11 (the 11 queued above). A scratch-copy trial beforehand gave the same split.
 
 Doubts: the `None` reason changes (5, 20) are killed, not unread text: `unscoped(…, None)` leaves the statement scoped to the admin's session, so the counts miss another user's receipts; the test's receipts are jane's for that. The reader's last run is the latest `readAt` over every receipt, deleted ones included (the code doesn't filter it); the test keeps the latest on a live receipt so it pins neither way.
+
+## Batch 20
+
+Files: `web/server/tests/test_settings_routes.py` (one test added, `test_key_storage_shows_every_part_of_the_restore_schedule_and_re_encryption_files`; and, for batch 19's doubt 2 as the coordinator ruled, `test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_last_read` now deletes the receipt read last and asserts the reader's last run stays its read moment). `settings.py` is the same at 849031dd and MojoKata main 242f5840 (note 25: nothing stale). The restore report, the scheduled journal and the last run's report are the real files in the data directory: the restore report through `maintenance.write_restore_report` and the journal through `reencrypt.schedule`, as the unlock and Settings write them, and the run's report written by hand in the shape `reencrypt.run` writes. Nothing stubbed.
+
+Counts: killed 35, standing 0, queued 0, bug 0, still left 0 (35).
+
+Proof: dongryphon/MoolaKata:47474460965, killed 35. A scratch-copy trial beforehand gave the same.
+
+Doubts: none. The earlier `test_key_storage_shows_a_restore_a_scheduled_and_a_last_re_encryption` stubs the three file readers; the new test goes through the files and now covers all it pins but the started journal and the restore without a moment, so it is left as it is.
