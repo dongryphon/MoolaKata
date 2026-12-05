@@ -237,3 +237,49 @@ Doubts for the coordinator:
 - 106: on a full change the items keep `every_share`'s order, not declared (notes 16a); on any other they are sorted by id. Only Activity's "first 20 names" reads the order. I queued the branch as `remove:` rather than writing an xfail for an order no requirement names; the owner may prefer "a change's items by id" pinned once the branch goes.
 - Seen on the way, not survivors: `sealed_receipt` answers a missing receipt with "the peer's copy has no access key yet" (the route only reaches it after `allowed_file`, so a peer never sees it; `manage._deliver_file` could). Its read transaction also makes this server's link key if none exists yet (`keys.public_of`), which a read transaction can't write; it's only reached after a pairing has made the key, so the test makes it first (`_paired`).
 - A sealed file left in `links-out` by a crash between writing and sending is never swept (nothing else reads the folder); it is sealed to the peer, so nothing readable stays, only space.
+
+## Batch 41
+
+`serve.stream_file` (5), `serve._newest` (1) and `serve._records` (19). Their code is the same at 849031dd and MojoKata main (notes 25).
+
+Files: `web/server/tests/test_link_serve.py` (`_list_doc` makes a transactions document of set records per day; `_reassembled` puts pieces together as `changes` does).
+
+Counts (25): killed 12, standing 0, queued 13, bug 0, still left 0.
+
+Killed: by `test_a_long_list_comes_in_pieces_of_whole_days_oldest_first_none_larger_than_a_part`
+(4000 days of 1, 3 and 2 records of uneven sizes, over a part: the pieces put together as the
+receiver does are the list, the first without `append` and each after with it, every other key
+of the document and its body kept, none empty, none as large as a part, and each piece's newest
+day before the next one's oldest; `_records` 24, 34, 40, 42, 44, 45),
+`test_a_long_list_all_of_one_day_is_one_piece` (1500 to 1503 records of one day, longer than a
+piece: the document as it is; 38, 39, 46, 47, and 40, 44 again; 45 spins forever on a one-day
+list, which is why the test above makes it fail at once), `test_a_document_that_isnt_a_list_of_records_is_one_piece`
+(a list, a text, no body, `items` not a list, a long body without `items`: each its own one
+piece; `_records` 7) and `test_an_entry_holding_no_date_travels_first_and_moves_no_parts_date`
+(through `split`, a change over a part: an unread receipt file holding no date travels in the
+first part, and each part's `through` is the newest date of its documents; `_newest` 7). All
+direct tests of `_records` and `split` with plain values and the real `PART_BYTES`; nothing
+stubbed. Tried first on a scratch copy of serve.py (notes 1, 30; a broken copy failed first):
+these 12 failed, the 13 below passed.
+
+Queued:
+- `x_stream_file__mutmut_7`: mark: the chunk size a sealed file is streamed in (`1 << 16`), a tuning value (notes 14); `read(None)` sends it whole in one chunk.
+- `x_stream_file__mutmut_9`: mark: the same, `2 << 16`.
+- `x_stream_file__mutmut_10`: mark: the same, `1 << 17`.
+- `x_stream_file__mutmut_11`: remove: `missing_ok=True` on the sealed file's removal: nothing else removes it (a random name in `links-out`, which nothing sweeps, batch 40), and the `finally` runs only once the stream has opened it, so it is always there; `missing_ok=None` (False) changes nothing.
+- `x_stream_file__mutmut_12`: remove: the same, `missing_ok=False`.
+- `x__records__mutmut_14`: mark: the quarter of a part a list must be over to be cut (`PART_BYTES // 4`), a tuning value no requirement names (S11.4 names the 4 MB part only); `<` moves it by one byte.
+- `x__records__mutmut_15`: equivalent: `PART_BYTES / 4`: `PART_BYTES` (4 MiB) is a multiple of 4, so the float 1048576.0 compares with an int size as 1048576 does.
+- `x__records__mutmut_16`: mark: the same threshold made a fifth of a part.
+- `x__records__mutmut_22`: mark: a piece's size counted from 1 byte, not 0: the quarter-part piece size (tuning, notes 14) one byte smaller.
+- `x__records__mutmut_26`: mark: `and start == end` makes every piece one record and the rest of its day: still whole days, oldest first, packed by `split` into the same at-most-4 MB parts; only the piece size, a tuning value, changes.
+- `x__records__mutmut_27`: mark: the piece size's bound `<=` for `<` (tuning, one byte).
+- `x__records__mutmut_28`: equivalent: `PART_BYTES / 4` in the piece size, as 15.
+- `x__records__mutmut_29`: mark: pieces a fifth of a part (tuning).
+
+Proof: `dongryphon/MoolaKata:47481897341`, success: killed 12, survived 13 (exactly the 13 queued).
+
+Doubts for the coordinator:
+- 26: I read the piece size as tuning because every rule S11.4 states (whole records up to a date, oldest first, parts of about 4 MB) holds with one-day pieces; only the number of pieces, and so of `append` entries each repeating the document's keys, grows. If the owner holds that a piece is about a quarter of a part, 14, 16, 22, 26, 27 and 29 can be pinned at the real `PART_BYTES`.
+- 45 (`start = 1`) never ends on a list whose two newest records share a day (a spin, no memory growth); the long-list test fails it at once, but the one-day test alone would time out under it.
+- A single day's records over a part travel as one piece larger than a part (`split` gives it a part of its own): S11.4's "about 4 MB" doesn't say what a day larger than a part does; nothing pins it.
