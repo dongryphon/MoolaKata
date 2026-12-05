@@ -283,3 +283,45 @@ Doubts for the coordinator:
 - 26: I read the piece size as tuning because every rule S11.4 states (whole records up to a date, oldest first, parts of about 4 MB) holds with one-day pieces; only the number of pieces, and so of `append` entries each repeating the document's keys, grows. If the owner holds that a piece is about a quarter of a part, 14, 16, 22, 26, 27 and 29 can be pinned at the real `PART_BYTES`.
 - 45 (`start = 1`) never ends on a list whose two newest records share a day (a spin, no memory growth); the long-list test fails it at once, but the one-day test alone would time out under it.
 - A single day's records over a part travel as one piece larger than a part (`split` gives it a part of its own): S11.4's "about 4 MB" doesn't say what a day larger than a part does; nothing pins it.
+
+Ruling (coordinator, on batch 41): doubt 1 stands as `mark:` (14, 16, 22, 26, 27, 29 as queued);
+doubt 3 (a day's records over a part) goes to the owner's walk.
+
+## Batch 42
+
+`serve.split` (38) and `signing._lines` (1). Their code is the same at 849031dd and MojoKata main (notes 25).
+
+Files: `web/server/tests/test_link_serve.py` (`_sized`, `_doc_of`, `_file_of`, `_change` make
+entries of an exact size as a part counts them); `web/server/tests/test_signing_text.py` (new:
+signing.py had no file of this lane's, and `test_links.py` and `test_link_parts.py` are shared
+by the links lanes; notes 15).
+
+Counts (39): killed 34, standing 0, queued 5, bug 0, still left 0.
+
+Killed: by `test_a_change_of_at_most_a_part_travels_whole` (documents and files of exactly
+`PART_BYTES` together: the change itself, one part; a byte more: two parts; `split` 20),
+`test_a_large_change_fills_each_part_up_to_a_part_oldest_first_its_first_carrying_the_rest`
+(two documents and two files given out of date order, sized half and half a part, then a
+quarter and three quarters: two parts, each filled to exactly a part, oldest first; the whole of
+each part asserted: the first with the change's seq, items and removals, every later one at the
+change's `asOf`, `full` False, no items or removals; each part's `progress` through, bytes and
+total; `split` 9 to 14, 30, 31, 37, 63, 64, 73, 74, 77 to 99, 101, 103; 9 to 14, 30, 31, 37 and 63
+also by batch 41's `test_an_entry_holding_no_date_travels_first_and_moves_no_parts_date`) and
+`test_a_call_and_its_answer_are_signed_over_their_lines_joined_by_newlines` (both schemes: the
+signature verifies over the text link-protocol.md §3 and connector-protocol.md §3 name, built
+on its own, as the peer or the Connector builds it; `_lines` 2). Direct tests with plain values
+and the real `PART_BYTES`; nothing stubbed. Tried first on a scratch copy (notes 1, 30; a broken
+copy failed first): these 34 failed, the 5 below passed.
+
+Queued:
+- `x_split__mutmut_19`: remove: the `or 1` on the first total decides nothing: a sum of 0 is within a part either way and returns the change as it is; the total a part reports is counted again after the documents are cut.
+- `x_split__mutmut_41`: equivalent: with "docs" no longer left out of `head`, the first part's `"docs": []` that follows sets it anyway; only the key's place in the part's dict moves, and `changes.seal_part` rebuilds the part key by key (`REGISTRY`, `CONTENTS`), so no output differs.
+- `x_split__mutmut_42`: equivalent: the same, "DOCS".
+- `x_split__mutmut_43`: equivalent: the same for "files", set by `"files": []`.
+- `x_split__mutmut_44`: equivalent: the same, "FILES".
+
+Proof: `dongryphon/MoolaKata:47485142456`, success: killed 34, survived 5 (exactly the 5 queued).
+
+Doubts for the coordinator:
+- 20, 64 and 101 are killed by pinning the part's bound at exactly `PART_BYTES` (a change of exactly 4 MiB travels whole; a part may be filled to exactly 4 MiB, the next part counted from 0). I read the 4 MB part as the size S11.4 names (notes 14: a named limit is pinned), not as tuning; if the owner reads S11.4's "about 4 MB" as making the part size tuning, these three become `mark:`.
+- 41 to 44: the `not in ("docs", "files")` filter on `head` could go with them (`cur` sets both keys right after); queued `equivalent:` rather than `remove:` since the line also builds `head`'s other keys.
