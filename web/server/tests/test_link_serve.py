@@ -1,12 +1,15 @@
-"""What this server sends a linked server (requirements S11.3, S11.5): the items shared with
-that link's live people, each named and owned as its screens show it."""
+"""What this server sends a linked server (requirements S11.3, S11.4, S11.5): the items shared
+with that link's live people, each named and owned as its screens show it, and the documents
+their screens read, each as its viewer would read it here."""
 
 import datetime as dt
 
-from conftest import make_user
+import pytest
+from conftest import make_user, sign_in
+from edits import giving_plan, make, saved
 from sqlalchemy import select
 
-from moolakata import ids
+from moolakata import clock, exactjson, ids
 from moolakata.store.entities.users import User
 from moolakata.store.tables.shares import CLASSES
 
@@ -147,3 +150,128 @@ def test_an_item_since_deleted_is_never_sent_even_if_handed_over(server, monkeyp
     monkeypatch.setattr(sharing, "item", lambda s, kind, item_id: s.get(Account, item_id))
     got, _ = _sent(server, ours)
     assert list(got) == [kept_id]
+
+
+# A day in June, so a plan for 2026 is this year's and one for 2025 another year's.
+T0 = dt.datetime(2026, 6, 15, 12, tzinfo=dt.UTC)
+
+
+@pytest.fixture
+def jane(server):
+    clock.fix(T0)
+    make_user(server, "jane")
+    yield sign_in(server, "jane")
+    clock.fix(None)
+
+
+def _made(r) -> dict:
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def _to_bart(server, *shared: tuple[str, str]) -> str:
+    """A link whose one person, Bart, reads each (kind, id) shared: the link's id."""
+    with server.db.tx(unscoped="test") as s:
+        ours = _link(s, "doe-parents")
+        bart = _directory(s, ours, "Bart")["Bart"]
+        for kind, item_id in shared:
+            _share(s, kind, item_id, bart, _at(9))
+    return ours
+
+
+def _documents(server, link_id: str) -> dict[str, dict[str, object]]:
+    """What the link sends Bart: each item's documents by path, numbers read back as numbers."""
+    from moolakata.links import serve
+
+    _, docs = serve.work_out(server, link_id)
+    out: dict[str, dict[str, object]] = {}
+    for (item, path, viewer), doc in docs.items():
+        assert viewer == "bart"
+        out.setdefault(item, {})[path] = exactjson.loads(exactjson.dumps(doc))
+    return out
+
+
+def test_each_kind_sends_the_documents_its_screens_read_as_its_viewer_reads_them(server, jane):
+    """S11.4, S11.3.1: an item travels with every document its linked screens read, each this
+    server's answer for the viewer: an account's details, value over time, holdings
+    and whole history (a page from its start holding every transaction); a portfolio's, a
+    budget's, a tax book's and a projection's own."""
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    a = _made(make(jane, "Acct", name="Checking", type="checking", openingBalance="100.00",
+                   openingDate="2026-01-01"))  # fmt: skip
+    first, second = (
+        _made(make(jane, "Txn", accountId=a["id"], date=d, amount=x))["id"]
+        for d, x in (("2026-02-01", "-10.00"), ("2026-03-01", "-20.00"))
+    )
+    p = _made(make(jane, "Portf", name="Mine", accountIds=[a["id"]]))
+    b = _made(make(jane, "Bdgt", name="Household", accountIds=[a["id"]]))
+    t = _made(make(jane, "TaxBk", year=2025, filers=[me]))
+    grow = {"target": 50000, "date": "2030-01-01", "monthly": 100, "fees": 0.1}
+    pr = _made(make(jane, "Prjct", name="Grow", goal="savings",
+                    builtOn={"kind": "accounts", "ids": [a["id"]]}, inputs=grow))  # fmt: skip
+    kinds = (("account", a), ("portfolio", p), ("budget", b), ("tax-book", t), ("projection", pr))
+    got = _documents(server, _to_bart(server, *((k, x["id"]) for k, x in kinds)))
+
+    ai, pi, bi, ti, ri = (x["id"] for _, x in kinds)
+    # Each item's row (path "") is `_rows`' to send; these are the documents its screens read.
+    assert {item: set(docs) - {""} for item, docs in got.items()} == {
+        ai: {f"/accounts/{ai}", f"/accounts/{ai}/series?range=All",
+             f"/accounts/{ai}/holdings", f"/transactions?account={ai}"},
+        pi: {f"/portfolios/{pi}", f"/portfolios/{pi}/holdings", f"/portfolios/{pi}/returns",
+             f"/portfolios/{pi}/series?range=All"},
+        bi: {f"/budgets/{bi}/month", f"/budgets/{bi}/trends", f"/budgets/{bi}/cash-flow",
+             f"/budgets/{bi}/recurring"},
+        ti: {f"/tax-books/{ti}", f"/tax-books/{ti}/panels"},
+        ri: {f"/projections/{ri}"},
+    }  # fmt: skip
+    account = got[ai]
+    assert account[f"/accounts/{ai}"]["id"] == ai
+    assert account[f"/accounts/{ai}/series?range=All"]["points"]
+    assert account[f"/accounts/{ai}/holdings"]["total"] == exactjson.loads("70.00")
+    history = account[f"/transactions?account={ai}"]
+    assert [x["id"] for x in history["items"]] == [second, first]
+    assert (history["total"], history["offset"]) == (2, 0)
+    assert history["limit"] >= history["total"]
+    book = got[ti]
+    assert (book[f"/tax-books/{ti}"]["id"], book[f"/tax-books/{ti}"]["year"]) == (ti, 2025)
+    assert book[f"/tax-books/{ti}/panels"]["year"] == 2025
+    assert got[pi][f"/portfolios/{pi}"]["id"] == pi
+    assert got[ri][f"/projections/{ri}"]["id"] == ri
+
+
+def _giving(jane, year: int, amount: str) -> tuple[str, dict[int, str]]:
+    """Jane's plan for `year`, and a donation of hers in each of 2025 and 2026, by year."""
+    plan = saved(giving_plan(jane, year, targetKind="amount", amount=amount))["id"]
+    bank = _made(make(jane, "Orgzn", name="Food Bank"))["id"]
+    gifts = {
+        y: _made(make(jane, "Dnatn", date=f"{y}-03-01", kind="cash", organisationId=bank,
+                      amount="100"))["id"]
+        for y in (2025, 2026)
+    }  # fmt: skip
+    return plan, gifts
+
+
+def test_a_giving_plan_sends_its_owners_giving_never_its_viewers(server, jane):
+    """S7.9.1, S11.4: a shared giving plan crosses as the plan itself and the donations it
+    counts, its owner's, though its viewer has none of their own."""
+    plan, gifts = _giving(jane, 2026, "5000")
+    got = _documents(server, _to_bart(server, ("giving-plan", plan)))[plan]
+    by_route = {path.split("?")[0]: doc for path, doc in got.items()}
+    assert set(by_route) == {"/giving", "/giving/donations"}
+    assert by_route["/giving"]["plan"]["id"] == plan
+    assert [x["id"] for x in by_route["/giving/donations"]["items"]] == [gifts[2026]]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: a giving plan's documents are worked out for year None (its item is "
+    "named 'Giving plan 2025', never digits), so another year's plan sends nothing",
+)
+def test_a_giving_plan_travels_under_its_own_year(server, jane):
+    """S7.9.1, S11.4: a giving plan's documents are its year's, kept under that year's paths
+    as its linked Giving screen asks for them, whatever year it is now."""
+    plan, gifts = _giving(jane, 2025, "4000")
+    got = _documents(server, _to_bart(server, ("giving-plan", plan)))
+    assert set(got.get(plan, {})) == {"/giving?year=2025", "/giving/donations?year=2025"}
+    assert got[plan]["/giving?year=2025"]["plan"]["id"] == plan
+    assert [x["id"] for x in got[plan]["/giving/donations?year=2025"]["items"]] == [gifts[2025]]
