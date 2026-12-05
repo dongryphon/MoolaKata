@@ -54,3 +54,34 @@ Doubts:
 - `test_a_change_sets_only_the_fields_its_save_sent` states `_change`'s docstring ("the fields `sent` set"). No save of today's sends a record whose unsent fields differ from the account's, so the `in sent` checks and the `!=` checks restate each other. Killed per notes 22 rather than queued `remove:`.
 
 Ruling (coordinator, Dec 4): `moolakata.ui.accounts.x__account_update__mutmut_69` is a bug, not an equivalent: every save moves its record's version, whatever the clock reads (MojoKata/MoolaKata#819, accounts included). bug: under a stopped clock, a save replacing a wallet's keys in the moment of its account's last save moves no version (`_touch` sees `updatedAt` set to the value it holds); `test_accounts.py::test_a_save_changing_only_a_wallets_keys_moves_its_version_whatever_the_clock_reads`, `xfail(strict=True, reason="#819: …")`. It replaces the keys twice: a wallet's first keys also name its node wallet, an account field, which moves the version on its own. On a scratch copy it fails on the code and passes on mutant 69 (so the proof shows it killed); the name is in batch 2's proof names. Batch 1's counts become: killed 17, standing 4, queued 24, bug 1, still left 0.
+
+## Batch 2
+
+Notes 25: neither `taxes/books.py` nor `taxes/closed.py` changed between 849031dd and MojoKata main (242f5840), so nothing is stale. #802 and 53667d31 were in already.
+
+Files: `web/server/tests/test_filed_years.py` (added `test_a_book_closes_its_year_by_a_live_federal_return_filed_and_no_amendment_prepared`, hand-made books and filings in the `unscoped` session, as the commit check reads them, and `test_a_closed_years_question_names_each_years_move_and_why_to_close_an_account_instead`, a direct test of `question` and `refusal`); `web/server/tests/test_taxbooks.py` (added `test_a_documents_reason_names_its_account_as_typed`). No stubs.
+
+Counts (36): killed 18, standing 0, queued 18, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.taxes.books.x_expected__mutmut_176`, `moolakata.taxes.books.x_last_years__mutmut_8`, `moolakata.taxes.books.x_carried_from_last_year__mutmut_9`, `moolakata.taxes.books.x_federal_figures__mutmut_9` (lines 255, 348, 371, 387, `expire=False` → `expire=None`): equivalent: `as_server` reads `expire` only for truth (`if expire:`), and None and False are both false.
+- `moolakata.taxes.books.x_expected__mutmut_179`, `moolakata.taxes.books.x_expected__mutmut_182`, `moolakata.taxes.books.x_carried_from_last_year__mutmut_12`, `moolakata.taxes.books.x_carried_from_last_year__mutmut_15` (lines 255, 371, `expire=False` dropped or `True`): equivalent: `expected` and `carried_from_last_year` are reached only from `ui.taxes._detail`, whose session is a fresh server session (`detail`'s `as_server`) that has written nothing; expiring it only makes it read its records again, in the same transaction and the same unscoped view, so every value read is the same. (`last_years`' and `federal_figures`' `True` changes are not survivors: they are reached from other sessions too, `_from_last_year`'s and the panels'.)
+- `moolakata.taxes.books.x_expected__mutmut_180`, `_181`, `moolakata.taxes.books.x_last_years__mutmut_12`, `_13`, `moolakata.taxes.books.x_carried_from_last_year__mutmut_13`, `_14`, `moolakata.taxes.books.x_federal_figures__mutmut_13`, `_14` (lines 255, 348, 371, 387, the `as_server` reason's words): equivalent: unread text: `scope_server` only refuses an empty reason and keeps it in `info`; nothing reads it back.
+- `moolakata.taxes.closed.x_book_gains__mutmut_4`, `moolakata.taxes.closed.x_book_gains__mutmut_7` (line 61, `form_8949`'s spouse accounts → None / left out): remove: `book_gains` keeps only the rows; the spouses' accounts reach only the review flags (`_option_reviews`, `_short_reviews`, the second result it drops), which never touch a row's gain (a washed loss's adjustment comes from the stored washes over the household). The `panels.spouse_accounts` read there is work nothing uses. A test of a spouse's wash, filing separately, gave the same gains on both, so it was not kept.
+
+Also queued, though killed (notes item 3):
+
+- `moolakata.taxes.closed.x_question__mutmut_1`, `moolakata.taxes.closed.x_refusal__mutmut_1` (lines 83, 94, `account_deleted` defaulting to True): remove: every caller passes it (`ui.save` the ask's `accountDeleted`, `check` its `gone`), so the default is never used. Killed by the direct test calling them without it. Keep the default, or drop it.
+
+Killed: `x_expected__mutmut_152` (an account named with braces: a reason naming no amount is sent as its plain words, not as escaped Said text, S12.3); `x_closing_books__mutmut_8`, `_16`, `_18`, `_27` (a state return filed, a federal 709 in progress beside a filed 1040, one book's amendment beside another closed book, a deleted book; the commit check reads them as the server, so the deleted-book filter is its own, not the access view's); `x__named__mutmut_4`, `_5`, `x__keep_them__mutmut_3`, `_4`, `_6`, `x_question__mutmut_1`, `_8`, `_9`, `x_refusal__mutmut_1`, `_8`, `_9`, `_10`, `_11` (the question's and refusal's whole words, S2.8.2).
+
+Also proved: batch 1's `moolakata.ui.accounts.x__account_update__mutmut_69` (the ruling above; its xfail test passes on it, so it should show killed).
+
+Proof: `dongryphon/MoolaKata:47465327632`, killed 19, survived 18 (about an hour). Every one counted killed shows killed, batch 1's `x__account_update__mutmut_69` among them; the 18 that survived are the 18 queued above.
+
+Doubts:
+
+- Tried each change first on a scratch copy of `src/moolakata` (notes item 1; the unchanged copy passed first, the copy deleted after): exactly the 18 counted killed were killed.
+- `x_closing_books__mutmut_16` is killed by a federal Form 709 in progress beside a filed 1040. A filing's form is free text, so a second federal return that amends nothing is a shape the saves allow; if the owner means a book to hold one federal return and its amendments only, it becomes `shape:`.
+- The `expire=True` changes for `expected` and `carried_from_last_year` are queued as equivalent because their only caller's session (`_detail`'s) has written nothing. A future caller from a session holding its own unsaved changes would make them matter; the owner may prefer `expire=False` gone from these read-only helpers or kept as the safe statement.
