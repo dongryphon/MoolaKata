@@ -104,6 +104,78 @@ def test_a_password_settings_row_holds_no_copy_of_it(server, admin_client):
     assert settings_ui._setting_current(None, held) == {"key": "smtpPassword", "value": None}
 
 
+def test_a_password_of_500_characters_is_kept(admin_client):
+    """S14.4: 500 characters is the longest a password may be, and it is kept."""
+    assert save_settings(admin_client, {"smtpPassword": "x" * 500}).status_code == 200
+
+
+def test_a_setting_records_who_saved_it(server, admin_client):
+    """schema.md: a setting's updatedById is who last saved it, a password included (its
+    value kept apart, S14.4)."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.users import User
+
+    with server.db.read(unscoped="test") as s:
+        admin = s.scalars(select(User.id).where(User.username == "admin")).one()
+    assert save_settings(admin_client, {"smtpPassword": "app password"}).status_code == 200
+    assert save_settings(admin_client, {"serverName": "doe-home"}).status_code == 200
+    assert _row(server, "smtpPassword").updatedById == admin
+    assert _row(server, "serverName").updatedById == admin
+
+
+def test_the_stub_bitcoin_source_is_only_for_dev_modes_stubs(server, admin_client):
+    """S1.6: the stub source answers made-up chains, so only a server started with --stubs
+    takes it."""
+    assert not server.config.stubs
+    e = _error(save_settings(admin_client, {"bitcoinSource": "stub"}), 422)
+    assert (e["field"], e["code"]) == ("value", "source-unknown")
+    assert e["message"] == "Only with dev mode's stubs (--stubs)."
+
+
+def test_a_network_setting_needs_the_password_again(server, admin_client):
+    """S13.7.2, S16.14: who may reach the app, a link or the connector is changed only with
+    the password given in the last 10 minutes."""
+    from conftest import stale
+
+    stale(server)
+    e = _error(save_settings(admin_client, {"networkLinkRanges": ["10.0.0.0/8"]}), 403)
+    assert (e["code"], e["message"]) == ("reauth-required",
+                                         "Enter your password again to do this.")  # fmt: skip
+
+
+def test_sign_up_without_email_is_refused_at_the_record_that_turned_it_on(admin_client):
+    """S10.1.4, S13.8.11.4: sign-up sends links by email, so turning it on without SMTP and
+    the public URL is refused at the record of the setting that did it, not at the first
+    record of the save."""
+    name, signup = new("Setng"), new("Setng")
+    ops = [create("Setng", name, key="serverName", value="doe-home"),
+           create("Setng", signup, key="signupEnabled", value=True)]  # fmt: skip
+    e = _error(post(admin_client, ops), 422)
+    assert (e["field"], e["code"], e["id"]) == ("signupEnabled", "signup-needs-email", signup)
+    assert e["message"] == "Sign-up sends links by email: set up SMTP and the public URL first."
+
+
+def test_reading_jobs_changed_while_reading_is_off_resize_the_reader_and_queue_nothing(
+    server, admin_client, monkeypatch
+):
+    """S9.8.7: Jobs at a time is taken up by the reader from the save on; with Read receipts
+    off nothing is queued. The reader, a worker process, is a stand-in."""
+    assert save_settings(admin_client, {"readReceipts": False}).status_code == 200
+    seen = []
+
+    class Reader:
+        def resize(self):
+            seen.append("resize")
+
+        def queue(self, rid):
+            seen.append(rid)
+
+    monkeypatch.setattr(server, "reader", Reader())
+    assert save_settings(admin_client, {"receiptReadJobs": 2}).status_code == 200
+    assert seen == ["resize"]
+
+
 def _no_email(server, username: str) -> None:
     from sqlalchemy import select
 
