@@ -111,3 +111,35 @@ Doubts for the coordinator:
 - 40 to 42 are counted standing (the brief's access-view filter) rather than killed under notes 22: the strip repeats the access view's own rule, and a hand-made shape to show it would need `gifts_view` stood in for (another module of the server).
 - 17: a remote viewer made admin changes nothing today only because no route reached reads the flag; if the owner wants "a remote person is never an admin here" pinned, nothing short of a route that reads it can show it.
 - Filed: the tax book's row bug (26, 27) is MojoKata/MoolaKata#822, named in `test_a_shared_tax_book_crosses_with_its_row`'s xfail reason.
+
+## Batch 38
+
+`serve.receipt_files` (41). Its code is the same at 849031dd and MojoKata main (notes 25).
+
+Files: `web/server/tests/test_link_serve.py`.
+
+Counts (41): killed 41, standing 0, queued 0, bug 0, still left 0.
+
+Killed: by `test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them` (all 41).
+Checking with two live transactions and one deleted, Savings with one; a read PNG on a live
+transaction (date, amount and payee saved through the receipt's edit, its text set by hand as
+the reader's worker writes it), a PDF with no page to draw (no thumbnail, nothing read) on the
+account itself, and six that stay home: one detached, one on the deleted transaction (deleting a
+transaction leaves its receipt link live, so this guard is reached through the API), one pruned
+(`retention.mark_pruned`), one deleted while still attached (by hand: a receipt is deleted only
+once nothing links to it, S9.7, so this is the second guard of notes 22), one on Savings'
+transaction, one on Savings itself. The whole result is asserted in both row orders
+(`reverse_unordered_selects`, as other lanes do), so a skipped link stopping the loop (48) shows
+whatever order the store gives; the thumbnail is checked as the data URL the receiving side keeps
+(`changes.THUMBNAIL`, S11.9.6.5) holding the bytes `/receipts/{id}/thumbnail` serves. The list's
+order isn't pinned: no caller reads it (`work_out` keys files by id, `allowed_file` uses `any`).
+Tried first on a scratch copy of serve.py (notes 1): all 41 failed.
+
+Also added, counted for no survivor: `test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is`
+(xfail strict, "mutation bug: ..."), see the doubts.
+
+Proof: `dongryphon/MoolaKata:47468827468`, success: killed 41.
+
+Doubts for the coordinator:
+- Seen on the way (not a survivor: 67 and 68 are killed by the receiver's rule): a thumbnail is a WebP (S9.5; the local route serves it as `image/webp`), but `receipt_files` and `document_files` send it as `data:image/jpeg;base64,...`. Browsers sniff the image, so nothing shows wrong, but the label is. I wrote `test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is` (xfail strict) for it; file it, or drop the test if the label isn't worth an issue.
+- A receipt attached to two transactions of the account (or to one and the account) crosses once, its `transactionId` the first link the store returns: a tie left to row order (notes 16a). Nothing on the receiving side reads `transactionId` today, so I didn't pin or xfail it.
