@@ -2706,3 +2706,74 @@ def test_a_pairs_table_is_its_keys_its_soft_deletes_and_createdat_seen_as_a_rela
         engine.begin() as c,
     ):
         c.execute(text("""INSERT INTO "ThingUsers" ("thingId", "userId") VALUES ('t', 'v')"""))
+
+
+def test_an_exception_table_is_its_own_columns_and_with_a_prefix_a_records_id_and_times(
+    monkeypatch,
+):
+    """schema.md §4.4: a table removed outright says why in its `info` and is no soft-deleting
+    table; one that says why no figure reads it is left out of the data version (§8). With a
+    prefix it has a record's id under the CHECK the revisions name `ck_<Table>_id`, in a WITHOUT
+    ROWID table, and `version` from 1, `createdAt` and `updatedAt` (§2), a field it declares
+    itself kept as declared; without one it is its own columns alone."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.exc import IntegrityError, OperationalError
+
+    from moolakata.store.tables import _base
+
+    md = MetaData(naming_convention=_base.NAMING)
+    monkeypatch.setattr(_base, "metadata", md)  # tables of their own, out of the app's schema
+    gone = _base.exception(
+        "Gone",
+        "removed when used (§4.4.1)",
+        Column("token", Text, nullable=False),
+        Column("createdAt", Text),  # its own, kept as declared: no NOT NULL
+        prefix="Gne",
+        seen=Seen.server(),
+        not_figures="sign-ins",
+    )
+    plain = _base.exception(
+        "Plain", "a counter (§4.4.4)", Column("name", Text, primary_key=True), seen=Seen.admin()
+    )
+    assert (gone.name, plain.name) == ("Gone", "Plain")
+    assert md.tables["Gone"] is gone and md.tables["Plain"] is plain
+    assert gone.info == {
+        "softDelete": False,
+        "exception": "removed when used (§4.4.1)",
+        "seen": Seen.server(),
+        "notFigures": "sign-ins",
+        "prefix": "Gne",
+    }
+    assert plain.info == {
+        "softDelete": False,
+        "exception": "a counter (§4.4.4)",
+        "seen": Seen.admin(),
+    }
+    engine = create_engine("sqlite://")
+    md.create_all(engine)
+    good = "Gne_" + "0" * 26
+    insert = text("INSERT INTO \"Gone\" (id, token, \"updatedAt\") VALUES (:id, 't', '2026-03-02')")
+    with engine.begin() as c:
+        # Each column's (type, NOT NULL, place in the key, default); the order is no rule.
+        assert {
+            r.name: (r.type, r.notnull, r.pk, r.dflt_value)
+            for r in c.execute(text("PRAGMA table_xinfo('Gone')"))
+        } == {
+            "id": ("TEXT", 1, 1, None),
+            "token": ("TEXT", 1, 0, None),
+            "createdAt": ("TEXT", 0, 0, None),
+            "version": ("INTEGER", 1, 0, "1"),
+            "updatedAt": ("TEXT", 1, 0, None),
+        }
+        assert [r.name for r in c.execute(text("PRAGMA table_xinfo('Plain')"))] == ["name"]
+        made = c.scalar(text("SELECT sql FROM sqlite_master WHERE name = 'Gone'"))
+        assert """CONSTRAINT "ck_Gone_id" CHECK (id GLOB 'Gne_*' AND length(id) = 30)""" in made
+        c.execute(insert, {"id": good})
+        assert c.execute(text('SELECT id, version FROM "Gone"')).one() == (good, 1)
+        c.execute(text("""INSERT INTO "Plain" (name) VALUES ('n')"""))
+        assert c.execute(text('SELECT rowid FROM "Plain"')).scalar_one() == 1
+    with pytest.raises(OperationalError, match="no such column: rowid"), engine.begin() as c:
+        c.execute(text('SELECT rowid FROM "Gone"'))
+    for bad in ("Gne_" + "0" * 25, "Gne_" + "0" * 27, "Gnx_" + "0" * 26):
+        with pytest.raises(IntegrityError, match="ck_Gone_id"), engine.begin() as c:
+            c.execute(insert, {"id": bad})
