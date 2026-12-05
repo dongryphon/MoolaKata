@@ -380,6 +380,65 @@ def test_key_storage_shows_a_restore_a_scheduled_and_a_last_re_encryption(
     assert admin_client.get("/ui/api/settings/keys").json()["lastRestore"]["at"] is None
 
 
+def test_key_storage_shows_every_part_of_the_restore_schedule_and_re_encryption_files(
+    server, admin_client
+):
+    """S15.7.2, S14.6: Key Storage shows all a restore's report, a scheduled re-encryption's
+    reason and copies' choices, and the last run's report says, each list and outcome as the
+    host's files hold it: what was set aside or couldn't be opened, and a rotation that didn't
+    finish."""
+    import json
+
+    from moolakata.store import maintenance, reencrypt
+
+    # The files as the unlock's restore check and the re-encryption's run write them.
+    maintenance.write_restore_report(
+        server.config,
+        {
+            "at": "2026-10-01T03:00:00+00:00",
+            "source": "b1.db",
+            "receiptsSetAside": ["r1.mkr"],
+            "receiptsUnopened": ["r2.mkr"],
+            "secretsUnopened": ["Setting/smtpPassword"],
+        },
+    )
+    reencrypt.schedule(server.config, {"b2.db": "delete"}, None, "host")
+    (server.config.data_dir / reencrypt.REPORT).write_text(
+        json.dumps(
+            {
+                "why": "rotation",
+                "finishedAt": "2026-10-03T03:00:00+00:00",
+                "backup": "b3.db",
+                "receiptsSetAside": ["r3.mkr"],
+                "secretsSetAside": ["Setting/smtpPassword"],
+                "copies": {"b3.db": "reencrypted"},
+                "rotationUnfinished": "e5f6-a7b8",
+            }
+        )
+    )
+    v = admin_client.get("/ui/api/settings/keys").json()
+    assert v["lastRestore"] == {
+        "at": "2026-10-01T03:00:00Z",
+        "source": "b1.db",
+        "receiptsSetAside": ["r1.mkr"],
+        "receiptsUnopened": ["r2.mkr"],
+        "secretsUnopened": ["Setting/smtpPassword"],
+    }
+    assert {k: v["scheduled"][k] for k in ("why", "copies", "started")} == {
+        "why": "host",
+        "copies": {"b2.db": "delete"},
+        "started": False,
+    }
+    assert v["lastReencryption"] == {
+        "finishedAt": "2026-10-03T03:00:00Z",
+        "why": "rotation",
+        "receiptsSetAside": ["r3.mkr"],
+        "secretsSetAside": ["Setting/smtpPassword"],
+        "copies": {"b3.db": "reencrypted"},
+        "rotationUnfinished": "e5f6-a7b8",
+    }
+
+
 def test_verify_key_waits_out_a_failing_names_slowing(server, admin_client, monkeypatch):
     """S13.7.5.1: a login that keeps failing is slowed before its phrase is checked."""
     waited = []
@@ -604,7 +663,8 @@ def test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_las
 ):
     """S16.10: Settings › Receipts' reading queue counts every user's receipts, not only the
     admin's, each state its own, none deleted, zero for a state none is in; and the reader's
-    last run is the latest moment a receipt was read, none before any was."""
+    last run is the latest moment a receipt was read, a deleted one's too, none before any
+    was."""
     import datetime as dt
 
     from test_receipts import png, upload
@@ -640,3 +700,8 @@ def test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_las
     got = queue()
     assert dt.datetime.fromisoformat(got.pop("lastRun")) == last
     assert got == {"waiting": 1, "reading": 2, "failed": 1, "read": 1}
+    # The reader last ran when it last read any receipt, one deleted since included: it did
+    # read it then.
+    with server.db.tx(unscoped="test") as s:
+        s.get(Receipt, ids[4]).mark_deleted(None)
+    assert dt.datetime.fromisoformat(queue()["lastRun"]) == last
