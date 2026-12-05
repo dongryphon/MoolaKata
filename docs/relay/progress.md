@@ -85,3 +85,31 @@ Doubts:
 - Tried each change first on a scratch copy of `src/moolakata` (notes item 1; the unchanged copy passed first, the copy deleted after): exactly the 18 counted killed were killed.
 - `x_closing_books__mutmut_16` is killed by a federal Form 709 in progress beside a filed 1040. A filing's form is free text, so a second federal return that amends nothing is a shape the saves allow; if the owner means a book to hold one federal return and its amendments only, it becomes `shape:`.
 - The `expire=True` changes for `expected` and `carried_from_last_year` are queued as equivalent because their only caller's session (`_detail`'s) has written nothing. A future caller from a session holding its own unsaved changes would make them matter; the owner may prefer `expire=False` gone from these read-only helpers or kept as the safe statement.
+
+## Batch 3
+
+Notes 25: `taxes/closed.py` is the same at 849031dd and MojoKata main (242f5840), so nothing is stale.
+
+Files: `web/server/tests/test_filed_years.py` (added `test_a_books_closing_return_is_its_latest_amendment_filed_else_its_latest_original` and `test_a_write_works_out_every_closed_book_it_touched_or_its_household_files`, hand-made books, filings and filers in the `unscoped` session, as the commit check reads them; `test_a_writes_households_are_each_owners_and_each_married_persons_with_their_spouses`, a direct test of `_households` on the World's household plus Carol; `test_a_difference_from_the_gains_as_filed_is_by_account_after_the_books_own_changes`, `unexplained` on the World's filed book with hand-made changes (its own, another book's, a deleted one); `test_a_closed_years_question_offers_the_button_its_write_named`, a user's write in a session that set `label`, or none). No stubs.
+
+Counts (25): killed 22, standing 0, queued 3, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.taxes.closed.x__keep_as_filed__mutmut_24`, `_26`, `_27` (line 179, `json.dumps(kept, sort_keys=True)` → `None` / dropped / `False`): equivalent: only the top-level key order of the stored `filedGains` text changes (`gains` is sorted already, `changes` a sorted list), and its one reader, `as_filed`, reads it with `json.loads`; no route sends the column.
+
+Also queued, though killed (notes item 3):
+
+- `moolakata.taxes.closed.x_closing_filing__mutmut_26` (line 120, `max`'s `default=None` dropped): remove: `closing_filing` is reached only for a closing book (`unexplained` asks `closing_books` first; `_keep_as_filed` runs for affected books, all closing), which has a federal return filed, so the default, and `as_filed`'s `f is None`, are never used. Killed by the direct test of a book with nothing filed. Keep them, or drop both.
+- `moolakata.taxes.closed.x_label__mutmut_1` (line 189, `s.info[LABEL] = None`): shape: `label`'s callers, the statement and brokerage reviews' saves (`ui/imports.py`), can't move a filed year's gains: a statement's rows are deposits and withdrawals (bank transactions, which `_moves_gains` skips), a brokerage statement's are cash kinds (a dividend's instrument makes no Form 8949 row) and its snapshot takes lots away with no disposal. So *Import anyway* (S2.8.2) never reaches a question today. Killed by a direct write in a session that set it. Keep it as S2.8.2's statement, or drop the label (and the words in S2.8.2).
+
+Killed: `x_closing_filing__mutmut_8`, `_9`, `_10`, `_11`, `_19`, `_23`, `_25`, `_27`, `_28` (another book's, a state, a deleted, an in-progress return; an amendment filed wins whatever its date; the latest by day filed, entered either way round, then the latest entered), `x_unexplained__mutmut_24`, `_34`, `_36` (an account filed and gone, one new since), `x__changes__mutmut_5`, `_6` (another book's change, a deleted change: the code's own filters in a server session; notes 22), `x__households__mutmut_31`, `_32`, `_33`, `_39` (a married person's household through their user), `_45` (two owners' households joined), `x__affected__mutmut_13` (every book a household files, not the first only).
+
+Proof: `dongryphon/MoolaKata:47472836349`, killed 22, survived 3 (about 50 minutes). Every one counted killed shows killed; the 3 that survived are the 3 queued above.
+
+Doubts:
+
+- Tried each change first on a scratch copy of `src/moolakata` (notes items 1 and 30; the unchanged copy passed first, the copy deleted after): exactly the 22 counted killed were killed. `x__affected__mutmut_13` first survived a test of two touched books (line 310 is the household's `continue`, not the touched one's); the test now has two books the household files.
+- `x_label__mutmut_1`'s `shape:` rests on reading `ui/imports.py` and `ledger/lots.py` (a statement's rows, a snapshot's `_snapshot`), not on a tried import.
+- `x_closing_filing__mutmut_19` is killed by an amended return dated before its original: no save refuses that date order. If the owner means an amendment's day to follow its original's, that becomes a refusal to add, and the test stays right either way.
+- `closing_filing`'s `f.filedOn or f.createdAt.date()`: a save refuses a filed or accepted return without its day (`filed-on-missing`), so the fallback to the day entered is never used; no survivor of this batch hangs on it.
