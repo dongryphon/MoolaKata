@@ -123,3 +123,13 @@ Counts: killed 35, standing 0, queued 0, bug 0, still left 0 (35).
 Proof: dongryphon/MoolaKata:47474460965, killed 35. A scratch-copy trial beforehand gave the same.
 
 Doubts: none. The earlier `test_key_storage_shows_a_restore_a_scheduled_and_a_last_re_encryption` stubs the three file readers; the new test goes through the files and now covers all it pins but the started journal and the restore without a moment, so it is left as it is.
+
+## Batch 21
+
+Files: `web/server/tests/test_settings_routes.py` (two tests added: `test_each_copy_is_re_encrypted_unless_chosen_otherwise_and_another_choice_is_refused`, `test_key_storage_lists_each_copy_with_what_it_is_its_size_and_the_key_it_opens_with`). `settings.py` is the same at 849031dd and MojoKata main 242f5840 (note 25: nothing stale). The copies are real: two backups through `maintenance.backup`, and a before-restore folder with no keyring made by hand, as a restore sets one aside. Nothing stubbed.
+
+Counts: killed 32, standing 0, queued 0, bug 0, still left 0 (32).
+
+Proof: dongryphon/MoolaKata:47477944030, killed 32. A scratch-copy trial beforehand gave the same.
+
+Doubts: `_copies_choices`'s docstring says "a choice for no copy refused", but a choice naming no copy on the host is dropped, not refused (only a choice that isn't reencrypt, delete or leave is). No survivor here turns on it, so nothing is pinned either way; if R3.11 (#755) reads it as a field the save doesn't have, it wants a refusal at `copies` and an xfail test in a later batch.
