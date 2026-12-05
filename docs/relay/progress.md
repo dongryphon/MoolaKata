@@ -133,3 +133,28 @@ Counts: killed 32, standing 0, queued 0, bug 0, still left 0 (32).
 Proof: dongryphon/MoolaKata:47477944030, killed 32. A scratch-copy trial beforehand gave the same.
 
 Doubts: `_copies_choices`'s docstring says "a choice for no copy refused", but a choice naming no copy on the host is dropped, not refused (only a choice that isn't reencrypt, delete or leave is). No survivor here turns on it, so nothing is pinned either way; if R3.11 (#755) reads it as a field the save doesn't have, it wants a refusal at `copies` and an xfail test in a later batch.
+
+## Batch 22
+
+Files: `web/server/tests/test_sharing.py` (helper `_link_with` and two tests added: `test_the_share_dialog_lists_the_active_people_and_groups_by_name_each_with_its_grant`, `test_share_these_accounts_too_gives_a_group_what_each_member_cant_see`), `web/server/tests/test_settings_routes.py` (one test added, `test_copies_kept_takes_the_phrase_only_below_both_the_days_kept_now_and_the_backups_there`). `settings.py` and `sharing.py` are the same at 849031dd and MojoKata main 242f5840 (note 25: nothing stale). In the dialog's test, the item's owner is an admin, who reads inactive users and groups (the access views' admin parts), so only the dialog's own `active` filters leave them out. The linked servers and their people, and one user's avatar and another's deactivation, are hand-made rows (as a link's pull and Profile write them). Groups and shares go through the save, and the backups through `maintenance.backup`. Nothing is stubbed. The `_share_too` test is a direct test of the helper (note 2).
+
+Counts: killed 31, standing 4, queued 5, bug 0, still left 0 (40).
+
+Standing:
+- `x_view__mutmut_40`: standing: filter. `Group.deleted == false()`: the Group access view hides deleted groups from every reader, admins included (`NOT g."effectiveDeleted"` in both parts).
+- `x_view__mutmut_61`: standing: filter. `User.deleted == false()`: the User access view hides deleted users from everyone (`AccessUser` is live users only, and the admins' part is `NOT x."effectiveDeleted"`).
+- `x__linked__mutmut_7`: standing: filter. `Link.deleted == false()`: the Link access view (`_admins_and_readers`) hides deleted links from every reader.
+- `x__linked__mutmut_23`: standing: filter. The same as 61, for a linked server's people.
+
+Queued:
+- `x__share_too__mutmut_23`: equivalent: `through[uid] = set(got)` in place of `|=`. Every group adds all of each of its members' hidden accounts to `got`, so after any group a member is in, `through[uid]` holds all of `hidden[uid]` either way, and `own` is empty. `through` could be just the set of people in a group that holds the portfolio.
+- `x__owner_only__mutmut_6`: remove: `access.need` reads its `what` only for `writable` and other permissions. A `shareable` refusal's words are fixed ("Only the owner changes who this is shared with."), so `kind.replace("-", " ")` is never read and can go.
+- `x__owner_only__mutmut_12`: remove: as 6, `what` left out.
+- `x__owner_only__mutmut_20`: remove: as 6, "XX-XX".
+- `x__owner_only__mutmut_21`: remove: as 6, "XX XX".
+
+Proof: dongryphon/MoolaKata:47482454041, killed 31, survived 9 (the 4 standing and 5 queued above). A scratch-copy trial beforehand gave the same split (unchanged copy passes, a broken copy fails).
+
+Doubts:
+1. `x_view__mutmut_30` is killed by a local user's grant saved with Include receipts on: the save keeps `includeReceipts` for any user grant (`and bool(body.userId)`), and the dialog shows it as saved. Include receipts only means something for a linked server's person (S11.5.1). If R3.11 (#755) reads it as a field a local user's grant doesn't have, the save should refuse it at `includeReceipts`. That would want an xfail test, and the dialog test's John would lose it (30 would then be `remove:`, since no local grant could hold it).
+2. The dialog test expects the built-in Admins group first, as one of the groups listed (`("Admins", "none", 1, None)`). That is how the code lists it today. If Admins shouldn't be offered as a grantee, that's a requirement question.
