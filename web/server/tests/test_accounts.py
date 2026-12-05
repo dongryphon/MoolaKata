@@ -2164,3 +2164,34 @@ def test_an_accounts_save_is_refused_to_one_who_only_reads_it_by_the_update_itse
             accounts._account_update(ctx, acct, body)
         assert (e.value.status, e.value.code) == (403, "share-read-only")
     assert c.get(f"/ui/api/accounts/{a}").json()["notes"] == "Jane's."
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#819: a save changing only a wallet's keys in the moment of its account's last save "
+    "moves no version",
+)
+def test_a_save_changing_only_a_wallets_keys_moves_its_version_whatever_the_clock_reads(
+    server, monkeypatch
+):
+    """S1.6.1, schema.md §2: a wallet's keys are its account's, and every save moves its
+    record's version, whatever the clock reads: under a stopped clock, keys replaced in the
+    moment of the account's last save still move it."""
+    import datetime as dt
+
+    from edits import wallet
+    from test_bitcoin_keys import P2PKH, ZPUB
+
+    from moolakata import clock
+
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    monkeypatch.setattr(clock, "_fixed", dt.datetime(2026, 10, 13, 12, tzinfo=dt.UTC))
+    w = new_account(jane, name="Cold storage", type="crypto-wallet")
+    # The first keys also name the wallet's node wallet, a field of the account's own; the
+    # second save changes the keys alone.
+    saved(wallet(jane, w["id"], ZPUB))
+    before = jane.get(f"/ui/api/accounts/{w['id']}").json()["version"]
+    saved(wallet(jane, w["id"], P2PKH))
+    got = jane.get(f"/ui/api/accounts/{w['id']}").json()
+    assert (got["walletKeys"], got["version"]) == (P2PKH, before + 1)
