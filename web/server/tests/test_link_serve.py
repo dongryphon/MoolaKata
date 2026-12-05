@@ -405,7 +405,7 @@ def _upload(jane, name: str, data: bytes) -> dict:
 
 def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them(server, jane):
     """S11.5.1, S14.10.6: an account's receipts cross as those attached to its live
-    transactions and to the account itself, each with its file's type, length and hash, its
+    transactions and to the account itself, each with its file's length and hash, its
     thumbnail as an image's data URL the other server keeps (S11.9.6.5), and what was read from
     it: its date, amount, payee and text, and the transaction it is attached to, each None
     where none is known. A receipt detached, pruned or deleted, or attached only to a deleted
@@ -462,6 +462,10 @@ def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them
     for got in _in_both_row_orders(server, lambda: serve.receipt_files(server, a)):
         got = sorted(got, key=lambda f: f["id"])
         url = {f["id"]: f.pop("thumbnail") for f in got}
+        # A file crosses with no type: the receiver finds it from the bytes (link-protocol.md
+        # §4.4), so a type sent beside it isn't pinned (See GH #829).
+        for f in got:
+            f.pop("contentType", None)
         assert url[bare["id"]] is None
         assert changes.THUMBNAIL.fullmatch(url[read["id"]])
         assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
@@ -469,8 +473,8 @@ def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them
                  "text": "CORNER SHOP 10.00", "transactionId": spent["id"]}  # fmt: skip
         unknown = dict.fromkeys(("date", "amount", "payee", "text", "transactionId"))
         want = [
-            {**read, "itemId": a, "contentType": "image/png", "meta": known},
-            {**bare, "itemId": a, "contentType": "application/pdf", "meta": unknown},
+            {**read, "itemId": a, "meta": known},
+            {**bare, "itemId": a, "meta": unknown},
         ]
         assert got == sorted(want, key=lambda f: f["id"])
 
@@ -500,7 +504,7 @@ def _filed(jane, book_id: str, form: str, issuer: str | None, receipt: str | Non
 
 def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was_read(server, jane):
     """S11.5.1, S14.10.6: a tax book's document files cross as those of its live documents,
-    each named by its form and issuer, with its file's type, length and hash, its thumbnail as an
+    each named by its form and issuer, with its file's length and hash, its thumbnail as an
     image's data URL the other server keeps (S11.9.6.5), the date and text read from it and
     the document it belongs to, each None where none is known. A file pruned or deleted, or
     of a deleted document or another book's, stays home; whatever order the store gives the
@@ -548,6 +552,10 @@ def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was
     for got in _in_both_row_orders(server, lambda: serve.document_files(server, book)):
         got = sorted(got, key=lambda f: f["id"])
         url = {f["id"]: f.pop("thumbnail") for f in got}
+        # A file crosses with no type: the receiver finds it from the bytes (link-protocol.md
+        # §4.4), so a type sent beside it isn't pinned (See GH #829).
+        for f in got:
+            f.pop("contentType", None)
         assert url[bare["id"]] is None
         assert changes.THUMBNAIL.fullmatch(url[read["id"]])
         assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
@@ -557,8 +565,8 @@ def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was
         unread = {"date": None, "amount": None, "payee": "1099-INT", "text": None,
                   "transactionId": None, "documentId": interest}  # fmt: skip
         want = [
-            {**read, "itemId": book, "contentType": "image/png", "meta": read_from},
-            {**bare, "itemId": book, "contentType": "application/pdf", "meta": unread},
+            {**read, "itemId": book, "meta": read_from},
+            {**bare, "itemId": book, "meta": unread},
         ]
         assert got == sorted(want, key=lambda f: f["id"])
 

@@ -180,3 +180,14 @@ Doubts for the coordinator:
 - The file's type: link-protocol.md §4.4 says a change's `files` carry "no type: the receiver finds that from the bytes", and `changes.py` never reads it ("never the type the change names"), yet `receipt_files` and `document_files` both send `contentType`, and this batch's test pins it as batch 38's does (33 to 35). If the protocol holds, the key goes and these become `remove:` (and batch 38's alike).
 - `meta.amount` is always None for a document's file, even when an amount was read from it; the test's file has none read, so that dropping isn't pinned. `meta.documentId` and `transactionId` are read by nothing on the receiving side today (`linked.js` shows payee, date, amount).
 - `_hash`'s `sort_keys` (3, 6, 8) is killed by a direct test of the helper; I didn't find whether any document worked out today differs only in key order for the same content, so through `change_for` it may change nothing.
+
+Ruling (coordinator, on doubt 1): the protocol holds, a file crosses with no type; the
+`contentType` key is filed as MojoKata/MoolaKata#829. The tests of batches 38 and 39 no longer
+pin it. The 6 changes they killed only through that key become `remove:` under #829 (batch 38's
+count is killed 38, queued 3; this batch's killed 32, queued 8):
+- `x_receipt_files__mutmut_55`: remove: the `contentType` key (#829); renamed "XXcontentTypeXX".
+- `x_receipt_files__mutmut_56`: remove: the `contentType` key (#829); renamed "contenttype".
+- `x_receipt_files__mutmut_57`: remove: the `contentType` key (#829); renamed "CONTENTTYPE".
+- `x_document_files__mutmut_33`: remove: the `contentType` key (#829); renamed "XXcontentTypeXX".
+- `x_document_files__mutmut_34`: remove: the `contentType` key (#829); renamed "contenttype".
+- `x_document_files__mutmut_35`: remove: the `contentType` key (#829); renamed "CONTENTTYPE".
