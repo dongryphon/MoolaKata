@@ -721,3 +721,39 @@ def test_a_deleted_books_invitation_is_not_found(couple):
     assert remove(jane, "TaxBk", d).status_code == 200
     r = john.post(f"/ui/api/tax-books/{b['id']}/accept")
     assert (r.status_code, r.json()["code"]) == (404, "not-found")
+
+
+def _inactive_filer(server, couple) -> tuple[dict, str, str]:
+    """Jane's and John's joint 2026 book, accepted by both, John then made inactive: the book
+    as Jane's list shows it."""
+    from moolakata.store.entities.users import User
+
+    jane, john, a_id, b_id = couple
+    b = book(jane, 2026, [a_id, b_id])
+    assert john.post(f"/ui/api/tax-books/{b['id']}/accept").status_code == 200
+    with server.db.tx(unscoped="test: John made inactive") as s:
+        s.get(User, b_id).active = False
+    r = jane.get("/ui/api/tax-books")
+    assert r.status_code == 200, r.text
+    (row,) = r.json()["books"]
+    return row, a_id, b_id
+
+
+def test_a_book_lists_both_filers_once_one_is_made_inactive(server, couple):
+    # R3.14: a record that names an inactive user keeps the reference: the book still lists
+    # with both filers, men first (S10.10.7).
+    row, a_id, b_id = _inactive_filer(server, couple)
+    assert [f["id"] for f in row["filers"]] == [b_id, a_id]
+    assert [f["accepted"] for f in row["filers"]] == [True, True]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: a filer made inactive is named '?' on their book to the other filer",
+)
+def test_a_filer_made_inactive_keeps_their_name_on_the_book(server, couple):
+    # R3.14: an inactive user is left out of new choices, never out of a record that names
+    # them, and it shows their name.
+    row, a_id, b_id = _inactive_filer(server, couple)
+    assert [(f["id"], f["name"]) for f in row["filers"]] == [(b_id, "John"), (a_id, "Jane")]
+    assert row["label"] == "2026 · John & Jane (joint)"

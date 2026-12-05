@@ -648,3 +648,108 @@ def test_a_closed_years_question_offers_the_button_its_write_named(world):
             s.get(Transaction, w.sale["MSFT"]["id"]).amount = Decimal("800.00")
         assert (e.value.status, e.value.code) == (409, "closed-year")
         assert e.value.extra["confirm"] == offered
+
+
+def test_a_routes_refusal_names_the_move_its_amounts_and_to_close_a_deleted_account_instead(
+    world,
+):
+    """S2.8.2: a write outside the save that moves a filed year's gains is refused with 409
+    `closed-year`: its words, the years and each one's move, the amounts as data (S12.3), the
+    button, and, as the write deletes an account, that closing it keeps its history."""
+    from moolakata.errors import Problem
+    from moolakata.store.entities.accounts import Account
+
+    w = world
+    w.state("filed")
+    jane = w.a.get("/ui/api/session").json()["user"]["id"]
+    with pytest.raises(Problem) as e, w.server.db.tx(user=jane) as s:
+        s.get(Account, w.acct["Second"]["id"]).mark_deleted(jane)
+    p = e.value
+    assert (p.status, p.code) == (409, "closed-year")
+    assert p.detail == (
+        "This changes the realized gains of 2025 by {0:+}, a year whose return is filed. Change "
+        "it anyway? The return may need amending, and the tax book will list the change. To "
+        "keep them, close the account instead: a closed account keeps its history."
+    )
+    assert p.extra == {
+        "years": [2025],
+        "moves": {"2025": "-200.00"},
+        "accountDeleted": True,
+        "confirm": "Change it anyway",
+        "amounts": [Decimal("-200.00")],
+    }
+
+
+def test_a_confirmed_move_is_recorded_on_each_book_it_moved_by_its_writer(world):
+    """S2.8.3: a move confirmed is kept on each closed book it moved, by account, with who
+    made it; a write moving two filed years records each on its own book. What the write
+    made still reads once it has committed."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.accounts import Transaction
+    from moolakata.store.entities.taxes import TaxBookChange
+    from moolakata.taxes import closed
+
+    w = world
+    uid = {n: c.get("/ui/api/session").json()["user"]["id"] for n, c in (("a", w.a),
+           ("b", w.b))}  # fmt: skip
+    # 2024: a $100 gain on its own shares, on a book Jane and John file jointly, filed.
+    w.trade("Brokerage", "2024-01-10", "buy", "NVDA", 10, "100")
+    nvda = w.trade("Brokerage", "2024-07-01", "sell", "NVDA", 10, "110")
+    b24 = _ok(make(w.a, "TaxBk", year=2024, filers=[uid["a"], uid["b"]])).json()
+    _ok(w.b.post(f"/ui/api/tax-books/{b24['id']}/accept"))
+    _ok(make(w.a, "Filng", bookId=b24["id"], jurisdiction="federal", form="1040",
+             progress="filed", filedOn="2025-04-10"))  # fmt: skip
+    w.state("filed")
+    with w.server.db.tx(user=uid["a"]) as s:
+        s.info[closed.MODE] = "confirmed"
+        msft = s.get(Transaction, w.sale["MSFT"]["id"])
+        msft.amount = Decimal("800.00")
+        sold = s.get(Transaction, nvda["id"])
+        sold.amount = Decimal("1130.00")
+    assert (msft.amount, sold.amount) == (Decimal("800.00"), Decimal("1130.00"))
+    brokerage = w.acct["Brokerage"]["id"]
+    with w.server.db.read(unscoped="test: the moves recorded") as s:
+        got = {
+            (c.bookId, c.accountId): (c.gains, c.madeById, c.settled)
+            for c in s.scalars(select(TaxBookChange))
+        }
+    assert got == {
+        (w.book["id"], brokerage): (Decimal(50), uid["a"], None),
+        (b24["id"], brokerage): (Decimal(30), uid["a"], None),
+    }
+
+
+def test_a_books_unsettled_changes_are_its_own_live_ones_in_the_order_made(world):
+    """S8.15: the changes made anyway that a book lists until settled: its own, live and not
+    yet settled, oldest first, whatever order they were stored in."""
+    from moolakata import ids
+    from moolakata.store.entities.taxes import TaxBook, TaxBookChange
+    from moolakata.taxes import closed
+
+    w = world
+    brokerage = w.acct["Brokerage"]["id"]
+    made: dict[str, str] = {}
+    with w.server.db.tx(unscoped="test: a book's changes, stored out of order") as s:
+        book = s.get(TaxBook, w.book["id"])
+        other = TaxBook(id=ids.new_id("TaxBk"), ownerId=book.ownerId, year=2024)
+        s.add(other)
+        s.flush()
+
+        def change(name: str, minutes: int, b: TaxBook = book, **kw) -> TaxBookChange:
+            c = TaxBookChange(id=ids.new_id("TxChg"), bookId=b.id, accountId=brokerage,
+                              gains=Decimal(minutes),
+                              createdAt=T0 + dt.timedelta(minutes=minutes), **kw)  # fmt: skip
+            made[c.id] = name
+            s.add(c)
+            s.flush()
+            return c
+
+        change("later", 3)
+        change("earlier", 1)
+        change("another book's", 2, other)
+        change("settled", 0, settled="not-needed", settledAt=T0)
+        change("deleted", 4).mark_deleted(None)
+        s.flush()
+        assert [made[c.id] for c in closed.unsettled(s, book)] == ["earlier", "later"]
+        s.rollback()
