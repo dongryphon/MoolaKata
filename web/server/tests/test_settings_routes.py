@@ -156,6 +156,60 @@ def test_sign_up_without_email_is_refused_at_the_record_that_turned_it_on(admin_
     assert e["message"] == "Sign-up sends links by email: set up SMTP and the public URL first."
 
 
+def test_sign_in_over_none_is_refused_at_the_record_that_chose_none(admin_client):
+    """S16.2, S13.8.11.4: a password never goes to the mail server unencrypted, so security
+    None with a username is refused at the record of the setting that chose None, not at the
+    first record of the save."""
+    name, user, security = new("Setng"), new("Setng"), new("Setng")
+    ops = [create("Setng", name, key="serverName", value="doe-home"),
+           create("Setng", user, key="smtpUsername", value="money@home.lan"),
+           create("Setng", security, key="smtpSecurity", value="none")]  # fmt: skip
+    e = _error(post(admin_client, ops), 422)
+    assert (e["field"], e["code"], e["id"]) == ("smtpSecurity", "sign-in-needs-tls", security)
+    assert e["message"] == "Sign-in needs STARTTLS or TLS."
+
+
+def test_a_settings_change_is_recorded_for_admins_with_every_field_it_changed(server, admin_client):
+    """S16, S16.2: one Activity entry per save that changes settings, by its admin, shown to
+    admins, naming every field changed, a password a new mail server cleared among them."""
+    import json
+
+    from sqlalchemy import select
+
+    from moolakata.store.entities.core import Activity
+    from moolakata.store.entities.users import User
+
+    first = {"smtpHost": "smtp.home.lan", "smtpPassword": "app password"}
+    assert save_settings(admin_client, first).status_code == 200
+    moved = {"smtpHost": "mail.home.lan", "serverName": "doe-home"}
+    assert save_settings(admin_client, moved).status_code == 200
+    with server.db.read(unscoped="test") as s:
+        admin = s.scalars(select(User.id).where(User.username == "admin")).one()
+        rows = s.scalars(select(Activity).where(Activity.kind == "settings.changed")).all()
+        entries = sorted((json.loads(a.detail)["fields"], a.actorId, a.forAdmins) for a in rows)
+    assert entries == [
+        (["serverName", "smtpHost", "smtpPassword"], admin, True),
+        (["smtpHost", "smtpPassword"], admin, True),
+    ]
+
+
+def test_the_hosts_the_server_may_reach_follow_a_saved_host_or_bitcoin_setting(
+    server, admin_client
+):
+    """S13.5: the egress guard allows what Settings name, from the save that names it: the
+    mail server, and, once a wallet exists, the bitcoin explorer an admin chose."""
+    from test_accounts import new_account
+
+    assert save_settings(admin_client, {"smtpHost": "smtp.home.lan"}).status_code == 200
+    assert "smtp.home.lan" in server.guard.snapshot()[0]
+    new_account(admin_client, name="Cold storage", type="crypto-wallet")
+    assert "esplora.home.lan" not in server.guard.snapshot()[0]
+    url = {"bitcoinEsploraUrl": "https://esplora.home.lan/api"}
+    assert save_settings(admin_client, url).status_code == 200
+    hosts, named = server.guard.snapshot()
+    assert "esplora.home.lan" in hosts and named["bitcoin"] == {"esplora.home.lan"}
+
+
 def test_reading_jobs_changed_while_reading_is_off_resize_the_reader_and_queue_nothing(
     server, admin_client, monkeypatch
 ):
