@@ -51,3 +51,25 @@ Proof: `dongryphon/MoolaKata:47460520723`: killed 22, survived 17 (the 17 queued
 Doubts:
 1. The two parser tests use made-up schema.md text (the heading's words repeated inside §3 and §2, a `**Counted**` repeated inside its own sentence, an item with no full stop, a section ending at an unnumbered `## Appendix`) to tell apart `split`/`rsplit` and the maxsplit changes. They state how §2 and §3 are read, but no real schema.md has these shapes; say if you'd rather queue those 18 as `shape:` instead.
 2. One behaviour the test does not pin, noted for the walk: a `**Counted**` mention *before* the Counted item in §2 would make `counted_tables` read the wrong item (it takes the first mention). Not a survivor here; schema.md has none today.
+
+## Batch 26
+
+Files: `web/server/tests/test_store.py` (5 tests: `test_seens_shorthands_make_each_kind_with_its_parts_and_defaults`, `test_a_joins_tables_may_be_missing_only_on_an_outer_joins_optional_side`, `test_a_statement_holds_a_select_inside_it_only_with_a_subquery`, `test_a_users_read_guards_every_table_of_a_join_whatever_comes_before_it`, `test_a_change_the_users_access_doesnt_allow_is_refused_by_name`). Real rows and the real metadata tables, no stubs; `_froms` and `_nested` called directly (note 2).
+
+Counts: killed 32, standing 0, queued 7, bug 0, still left 0 (39).
+
+Queued:
+- `moolakata.store.schema_check.x_check_database__mutmut_5`: equivalent: SQLite reads keywords in any case; the quoted `'view'` is unchanged, so the same rows come back.
+- `moolakata.store.schema_check.x_check_database__mutmut_39`: equivalent: the same, for `'table'`.
+- `moolakata.store.scoping.x_scope_server__mutmut_3`: equivalent: unread text: the ValueError for a server session with no reason is a programmer's error, never shown to a user.
+- `moolakata.store.scoping.x_criteria__mutmut_15`: equivalent: `correlate_except(None)` correlates every FROM, as `correlate_except(view)` does in effect: the view is a fresh alias no outer query holds, so it is never correlated either way (the woven SQL of plain, joined, self-joined, IN, EXISTS and scalar-subquery reads is the same, compared on a scratch copy).
+- `moolakata.store.scoping.x__woven__mutmut_9`: equivalent: walking a statement with no select inside gives the same statement (same woven SQL for those shapes); `_nested` only spares that walk.
+- `moolakata.store.scoping.x__guarded_anywhere__mutmut_4`: equivalent: only whether `criteria` finds anything is read, and it finds the same tables for any user value (None here).
+- `moolakata.store.scoping.x__guarded_anywhere__mutmut_7`: equivalent: as `_4` (`"XX?XX"`; also the tool's placeholder text, note 13b).
+
+Proof: `dongryphon/MoolaKata:47464167730`: killed 32, survived 5, not run 2 (`criteria_15`, `_woven_9`, both queued). A scratch-copy trial of all 39 gave the same split beforehand.
+
+Doubts:
+1. Found while writing the `_froms` test, not a survivor: a join nested on the right (`A LEFT JOIN (B JOIN C)`, SQLAlchemy's `FromGrouping`) is not walked by `_froms`, and `_base` of the grouping is None, so `criteria` skips B and C. A scoped read of `select(Account.name).select_from(outerjoin(Instrument, join(Account, User, ...), true()))` as Jane returned Bart's account too (checked on the branch, test not kept). No app query is known to build that shape; schema.md §7.6 says every select is guarded "joined ... nested to any depth". Likely a `bug:` for the coordinator to file; no test written since it isn't this batch's survivor.
+2. `_nested_2`/`_3` are killed by a direct test of its rule (whether a statement holds a select), though through `_woven` every answer is the same without it (as `_woven_9` shows): it only spares a copy of each plain read. No `remove:` queued; say if you want one.
+3. `Seen.root`/`child`/`rule` (23) are killed, not standing as import-time code: the shorthands are plain functions a test can call, so a direct test reaches each change in force; no mark added.
