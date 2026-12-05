@@ -2460,6 +2460,27 @@ def test_a_users_read_guards_every_table_of_a_join_whatever_comes_before_it(db):
         ]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason="#825: a join nested on a join's right side (a grouping) is not guarded",
+)
+def test_a_users_read_guards_a_join_nested_on_a_joins_right_side(db):
+    """schema.md §7.6: every select is guarded however its tables are joined, nested to any
+    depth: `Instrument LEFT JOIN (Account JOIN User)` reads only the user's accounts."""
+    from sqlalchemy import join, outerjoin, true
+
+    from moolakata.store.entities.accounts import Account, Instrument
+
+    with db.tx(unscoped="test") as s:
+        acct, _ = _an_account_and_instrument(s)
+        jane = s.get(Account, acct).ownerId
+        bart = new_user(s, "bart").id
+        s.add(Account(id=ids.new_id("Acct"), ownerId=bart, name="Bart's", type="checking"))
+    nested = outerjoin(Instrument, join(Account, User, Account.ownerId == User.id), true())
+    with db.read(user=jane) as s:
+        assert s.scalars(select(Account.name).select_from(nested)).all() == ["Brokerage"]
+
+
 def test_a_change_the_users_access_doesnt_allow_is_refused_by_name(db):
     """schema.md §7.6: a user who reads an account through a read share changes or deletes
     it only to be told what the change needs."""
