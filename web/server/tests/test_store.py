@@ -2376,3 +2376,114 @@ def test_a_backup_renamed_to_another_time_is_refused(store, keyed_config, master
     made.rename(renamed)
     with pytest.raises(RefuseStart, match="not when its name says"):
         maintenance.verify_backup(keyed_config, master_key, renamed)
+
+
+def test_seens_shorthands_make_each_kind_with_its_parts_and_defaults():
+    """schema.md §7: a root names its share kind, its share table's prefix and the fields that
+    ask `configurable`; a child its parent key, with `writable` by default and made as the
+    parent's rule says unless given; a hand-written rule is made by the route's own code
+    unless given."""
+    assert Seen.root("account", "AcShr", ("name",)) == Seen(
+        how="root", share="account", share_prefix="AcShr", settings=("name",)
+    )
+    assert Seen.root("account", "AcShr").settings == ()
+    assert Seen.child("accountId") == Seen(
+        how="child", key="accountId", writes="writable", creates=None
+    )
+    assert Seen.child("accountId", "configurable", "own") == Seen(
+        how="child", key="accountId", writes="configurable", creates="own"
+    )
+    assert Seen.rule() == Seen(how="rule", share=None, share_prefix=None, creates="code")
+    assert Seen.rule("person", "PeShr", "anyone") == Seen(
+        how="rule", share="person", share_prefix="PeShr", creates="anyone"
+    )
+
+
+def test_a_joins_tables_may_be_missing_only_on_an_outer_joins_optional_side():
+    """schema.md §7.6: a table read at the top or inner-joined always has its row, so it is
+    read only where the user may; on the optional side of an outer join (either side of a
+    full one) it may be missing."""
+    from sqlalchemy import join, outerjoin, true
+
+    from moolakata.store.scoping import _froms
+
+    acct, inst, person = (metadata.tables[n] for n in ("Account", "Instrument", "Person"))
+
+    def missing(f):
+        return [(t.name, outer) for t, outer in _froms(f)]
+
+    assert missing(acct) == [("Account", False)]
+    assert missing(join(inst, acct, true())) == [("Instrument", False), ("Account", False)]
+    assert missing(outerjoin(inst, acct, true())) == [("Instrument", False), ("Account", True)]
+    assert missing(join(inst, acct, true(), full=True)) == [("Instrument", True), ("Account", True)]
+    assert missing(outerjoin(outerjoin(inst, acct, true()), person, true())) == [
+        ("Instrument", False),
+        ("Account", True),
+        ("Person", True),
+    ]
+    assert missing(join(join(inst, acct, true(), full=True), person, true())) == [
+        ("Instrument", True),
+        ("Account", True),
+        ("Person", False),
+    ]
+
+
+def test_a_statement_holds_a_select_inside_it_only_with_a_subquery():
+    """schema.md §7.6: a plain select is guarded as it is; one with a select inside (here in
+    its WHERE) has each inner select guarded too."""
+    from moolakata.store.entities.accounts import Account
+    from moolakata.store.scoping import _nested
+
+    assert not _nested(select(Account.name))
+    assert _nested(select(Account.name).where(Account.id.in_(select(Account.id))))
+
+
+def test_a_users_read_guards_every_table_of_a_join_whatever_comes_before_it(db):
+    """schema.md §7.6: each table with an access view a select reads is read only where the
+    user may, though the join starts at a table with no view or at a subquery."""
+    from sqlalchemy import literal, true
+
+    from moolakata.store.entities.accounts import Account
+
+    with db.tx(unscoped="test") as s:
+        acct, _ = _an_account_and_instrument(s)
+        jane = s.get(Account, acct).ownerId
+        bart = new_user(s, "bart").id
+        s.add(Account(id=ids.new_id("Acct"), ownerId=bart, name="Bart's", type="checking"))
+    sub = select(literal(1).label("one")).subquery()
+    with db.read(user=jane) as s:
+        assert s.scalars(
+            select(Account.name).select_from(metadata.tables["Instrument"]).join(Account, true())
+        ).all() == ["Brokerage"]
+        assert s.scalars(select(Account.name).select_from(sub).join(Account, true())).all() == [
+            "Brokerage"
+        ]
+
+
+def test_a_change_the_users_access_doesnt_allow_is_refused_by_name(db):
+    """schema.md §7.6: a user who reads an account through a read share changes or deletes
+    it only to be told what the change needs."""
+    from moolakata.errors import Problem
+    from moolakata.store.entities.accounts import Account
+    from moolakata.store.entities.sharing import SHARE_ENTITIES, AccessClass
+
+    with db.tx(unscoped="test") as s:
+        acct, _ = _an_account_and_instrument(s)
+        read = s.scalar(select(AccessClass.id).where(AccessClass.name == "read"))
+        bart = new_user(s, "bart").id
+        s.add(
+            SHARE_ENTITIES["account"](
+                id=ids.new_id("AcShr"), targetId=acct, accessClassId=read, userId=bart
+            )
+        )
+    for change, wants in (
+        (lambda a: setattr(a, "notes", "mine now"), "writable"),
+        (lambda a: a.mark_deleted(bart), "deletable"),
+    ):
+        with pytest.raises(Problem) as e, db.tx(user=bart) as s:
+            change(s.get(Account, acct))
+        assert (e.value.status, e.value.code, e.value.detail) == (
+            403,
+            "write-refused",
+            f"This change needs {wants} on a Account the user can't.",
+        )
