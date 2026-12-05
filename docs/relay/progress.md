@@ -49,3 +49,26 @@ Queued:
 Proof: dongryphon/MoolaKata:47456184412, killed 19, survived 14: the 16 counted killed here, batch 15's ruling's three (`x__setting_create__mutmut_49`, `_50`, `x__setting_current__mutmut_5`, added to `batch-16.names`), and the 14 queued above surviving. A scratch-copy trial beforehand gave the same split.
 
 Doubts: `test_a_setting_records_who_saved_it` pins `updatedById` as a who-column (note 13a); 58 is the only change it was needed for. The verify/after key changes (129–142, 22–27) could instead be `mark:` if the owner prefers marking dedup names as no-mutate; I queued them `equivalent:` since no output can differ.
+
+## Batch 17
+
+Files: `web/server/tests/test_settings_routes.py` (three tests added: `test_sign_in_over_none_is_refused_at_the_record_that_chose_none`, `test_a_settings_change_is_recorded_for_admins_with_every_field_it_changed`, `test_the_hosts_the_server_may_reach_follow_a_saved_host_or_bitcoin_setting`). `settings.py` is the same at 849031dd and MojoKata main (note 25: nothing stale). Batch 16's `test_sign_up_without_email_is_refused_at_the_record_that_turned_it_on` already kills the sign-up refusal's field error changes (37–51). Everything goes through the save; nothing stubbed.
+
+Counts: killed 27, standing 0, queued 11, bug 0, still left 0 (38).
+
+Queued:
+- `x__settings_after__mutmut_55`: equivalent: the save reads only a check's field errors and status (`save.py` turns them into its own `save-refused`, "Nothing was saved."), so the sign-up problem's own code is never read; `_settings_after` is reached only through the save's verify.
+- `x__settings_after__mutmut_56`: equivalent: unread text, as 55, the sign-up problem's own words.
+- `x__settings_after__mutmut_63`: equivalent: as 55, "XXsignup-needs-emailXX".
+- `x__settings_after__mutmut_64`: equivalent: as 55, "SIGNUP-NEEDS-EMAIL".
+- `x__sign_in_needs_tls__mutmut_60`: equivalent: as 55, the sign-in problem's own code (`_sign_in_needs_tls` is called only from `_settings_after`).
+- `x__sign_in_needs_tls__mutmut_61`: equivalent: unread text, as 60, the sign-in problem's own words.
+- `x__sign_in_needs_tls__mutmut_68`: equivalent: as 60, "XXsign-in-needs-tlsXX".
+- `x__sign_in_needs_tls__mutmut_69`: equivalent: as 60, "SIGN-IN-NEEDS-TLS".
+- `x__settings_after__mutmut_115`: equivalent: the `ctx.after` key only runs `apply_egress` once per save (prices and wallets ask with the same "egress"); with another key it runs twice, rebuilding the same allowed hosts, so no output differs.
+- `x__settings_after__mutmut_119`: equivalent: as 115, "XXegressXX".
+- `x__settings_after__mutmut_120`: equivalent: as 115, "EGRESS".
+
+Proof: dongryphon/MoolaKata:47461246198, killed 27, survived 11 (the 11 queued above). A scratch-copy trial beforehand gave the same split.
+
+Doubts: the eight problem code/words changes (55–64, 60–69) could instead be killed by a direct test of the convention `refuse_all` states ("the problem's own code and words are the first refusal's, for a caller that reads them"), or the two raises could become `refuse_all([error])`; I queued them since no caller reads them. The egress test asserts only what a save must add (the SMTP host; the explorer once a wallet exists), never that an unrelated save leaves the guard alone, as a real guard always matches Settings.
