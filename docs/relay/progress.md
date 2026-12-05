@@ -72,3 +72,41 @@ Doubts for the coordinator:
 - The giving bug has a second half on the receiving side: the linked Giving screen (`web/ui/screens/linked.js`, `GivingYear year=${r.name}`) asks for `/giving?year=<the item's name>`, i.e. "Giving plan 2025", so even a fixed server key wouldn't match until the screen reads the year from elsewhere (the item carries none). `test_giving.py`'s `test_a_plan_sent_across_a_link_is_the_plan_itself` builds an Item named "2026", a shape `shared_items` never makes, and its clock year is 2026, which is why 172 to 185 survived it.
 - Not this batch's, seen on the way: `_rows` gets nothing for tax books: `taxes.list_books` answers a `BooksView` (a dict with `books`, `waiting`), not a list, so iterating it yields keys and no tax book ever travels with its row (path ""). The test leaves rows out of its path assertion so as not to pin that; it may be a bug for `_rows`' batch.
 - Filed: the giving plan's year bug (172, 176, 181, 185) is MojoKata/MoolaKata#820, named in `test_a_giving_plan_travels_under_its_own_year`'s xfail reason.
+
+## Batch 37
+
+`serve._rows` (31) and `serve.work_out` (9). Their code is the same at 849031dd and MojoKata main (notes 25).
+
+Files: `web/server/tests/test_link_serve.py` (`_to_bart` takes the items whose share includes receipts).
+
+Counts (40): killed 32, standing 3, queued 3, bug 2, still left 0.
+
+Killed: by `test_each_shared_item_crosses_with_its_row_as_its_list_shows_its_viewer` (an
+account, portfolio, budget, projection and gift plan of Jane's shared with a remote Bart: each
+crosses with its row, path "", as its list answers Bart, by id and name; `_rows` 12 to 25, 33 to
+46), `test_a_gifts_documents_cross_only_with_include_receipts` (two gift plans, each with a gift
+keeping a receipt, one shared with Include receipts: its gift crosses with the receipt, the
+other's with none; `work_out` 39, 43) and `test_an_items_files_are_sent_for_the_item_not_for_one_viewer`
+(an account's receipt and a tax book's W-2 file, both shared with Include receipts, are keyed by
+viewer "", which `removals_for` reads as an item's file, never as a person taken off; 58, 70).
+Tried first on a scratch copy of serve.py (notes 1): these 32 failed, the 8 below passed.
+
+Standing:
+- `x_work_out__mutmut_40`: standing: filter: a gift's documents without Include receipts are already left out by the access view (`ReceiptTarget`'s `carried` needs the gift plan share's `includeReceipts` for a remote user), so `_without_documents` strips an empty list; making it run for other kinds instead changes nothing either.
+- `x_work_out__mutmut_41`: standing: filter: the same, the strip never run.
+- `x_work_out__mutmut_42`: standing: filter: the same, the strip never run.
+
+Queued:
+- `x__rows__mutmut_58`: remove: the `isinstance(row, dict) and "id" in row` guard filters nothing a list route answers: every list's rows are records with an id; only the tax books' `BooksView` (the bug below) yields anything else, its keys "books" and "waiting", neither holding "id", so `or` answers the same.
+- `x_work_out__mutmut_13`: equivalent: the viewer's Caller made with `admin=None` for False: nothing reached reads it but as a truth value.
+- `x_work_out__mutmut_17`: equivalent: the viewer's Caller made an admin: no list or document route an item crosses with reads `Caller.admin` (only Settings, categories, prices, users, alerts, the dashboard and the session do), so the viewer sees the same.
+
+Bug (one bug, two survivors; test `test_a_shared_tax_book_crosses_with_its_row`, xfail strict):
+- `x__rows__mutmut_26`: bug: `_rows` iterates `taxes.list_books`' answer as a list, but it is a `BooksView` (a dict of `books` and `waiting`), so its rows are its keys and a shared tax book never crosses with its row (path ""), though S11.3.1.3 sends a tax book as its own rows, the book's among them; the linked list then shows the item's name for the book's label (`linked.js`, `r.row?.label || r.name`). The right answer: the book's row as the tax books' list shows it to its viewer (id, year 2025). Renaming the key changes nothing while no row crosses.
+- `x__rows__mutmut_27`: bug: the same; the key upper-cased.
+
+Proof: `dongryphon/MoolaKata:47463284904`, success: killed 32, survived 8 (exactly the 8 standing, queued and bug items).
+
+Doubts for the coordinator:
+- 40 to 42 are counted standing (the brief's access-view filter) rather than killed under notes 22: the strip repeats the access view's own rule, and a hand-made shape to show it would need `gifts_view` stood in for (another module of the server).
+- 17: a remote viewer made admin changes nothing today only because no route reached reads the flag; if the owner wants "a remote person is never an admin here" pinned, nothing short of a route that reads it can show it.
