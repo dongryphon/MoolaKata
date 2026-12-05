@@ -794,6 +794,64 @@ def test_secrets_are_bound_to_their_record_and_field(store):
         assert secret_repo.use(s, key, "PriceSource", "Src_a", "apiKey") is None
 
 
+def test_a_secret_is_its_record_types_its_records_and_its_fields_alone(store):
+    """S14.4: a secret is found, replaced and removed by its record's type and id and its
+    field, all three. The same id under two types is a shape ids never make (each carries its
+    type's prefix), so it is made here by hand: the type is still part of the key."""
+    key = store.keys.keys.secrets
+    kept = {
+        ("PriceSource", "Src_a", "apiKey"): "a-key",
+        ("PriceSource", "Src_b", "apiKey"): "b-key",
+        ("PriceSource", "Src_a", "login"): "a-login",
+        ("Smtp", "Src_a", "apiKey"): "smtp-key",
+    }
+    with store.db.tx(unscoped="test") as s:
+        for where, value in kept.items():
+            secret_repo.put(s, key, *where, value, None)
+        assert {w: secret_repo.use(s, key, *w) for w in kept} == kept
+        assert secret_repo.info(s, "PriceSource", "Src_c", "apiKey") is None
+        secret_repo.remove(s, "PriceSource", "Src_a", "apiKey")
+        del kept["PriceSource", "Src_a", "apiKey"]
+        assert {w: secret_repo.use(s, key, *w) for w in kept} == kept
+        assert secret_repo.use(s, key, "PriceSource", "Src_a", "apiKey") is None
+
+
+def test_a_record_by_its_keys_is_the_live_one_else_the_latest_deleted(db):
+    """schema.md §4.3: of the rows on one set of keys, the live one; with none live, the one
+    deleted last, whichever order the database returns them in (#778)."""
+    from moolakata.store.entities.accounts import Account
+    from moolakata.store.entities.sharing import CountedAccount
+    from moolakata.store.rows import by_key
+
+    day = dt.datetime(2026, 9, 1, tzinfo=dt.UTC)
+    with db.tx(unscoped="test") as s:
+        acct, _ = _an_account_and_instrument(s)
+        uid = s.get(Account, acct).ownerId
+        rows = {}
+        for name, hours in (("later", 2), ("earlier", 1), ("latest", 3), ("first", 0)):
+            rows[name] = CountedAccount(userId=uid, accountId=acct)
+            s.add(rows[name])
+            s.flush()
+            rows[name].mark_deleted(None, day + dt.timedelta(hours=hours))
+        s.flush()
+
+        def found():
+            got = []
+            try:
+                for on in (0, 1):
+                    s.execute(text(f"PRAGMA reverse_unordered_selects = {on}"))
+                    got.append(by_key(s, CountedAccount, userId=uid, accountId=acct).id)
+            finally:
+                s.execute(text("PRAGMA reverse_unordered_selects = 0"))
+            return got
+
+        assert found() == [rows["latest"].id] * 2
+        live = CountedAccount(userId=uid, accountId=acct)
+        s.add(live)
+        s.flush()
+        assert found() == [live.id] * 2
+
+
 def test_settings_have_defaults_and_are_checked(db):
     from moolakata.errors import Problem
 
