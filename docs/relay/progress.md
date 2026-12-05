@@ -40,3 +40,35 @@ Doubts for the coordinator:
 - 59 to 68 (the year fallback, and the `name` default with it): the whole `or str(getattr(obj, "year", ""))` could go as `name = getattr(obj, "name", "")`, or the gift plan's name set first and every other kind read as `obj.name`; the killed 56, 61, 63 to 65 are only crashes on a gift plan, which a rewrite would keep covered by the same test.
 - An ownerless person shared to a remote user is a hand-made shape (a user's own person has no owner, S10.10.1); I didn't check that the Share dialog lets anyone share one. The "?" owner (97, 98) is pinned from it.
 - The second guard's stand-in replaces `sharing.item` (another module of the server, not an outside boundary), notes 6 vs 22; it's the only way the guard's result can be seen.
+
+## Batch 36
+
+`serve._paths` (24). Its code is the same at 849031dd and MojoKata main 242f5840 (notes 25).
+
+Files: `web/server/tests/test_link_serve.py`.
+
+Counts (24): killed 20, standing 0, queued 4 (all `bug:`), bug 4, still left 0. (The four are
+the batch's bug items, counted once: killed 20 + bug 4 = 24.)
+
+Killed: by `test_each_kind_sends_the_documents_its_screens_read_as_its_viewer_reads_them`
+(an account, portfolio, budget, tax book and projection of Jane's, made through the save, shared
+at Read with a remote Bart on a hand-made link; `work_out`'s paths for each item, rows left out,
+and each document's content: the account's id, series points, holdings total 70.00, whole history
+newest first as a page with offset 0 and a limit covering its total; the tax book's id and year,
+its panels' year; the portfolio's and projection's ids; 15, 26, 27, 51, 52, 59, 60, 99, 100,
+137 to 140, 146, 147, 154, 155) and `test_a_giving_plan_sends_its_owners_giving_never_its_viewers`
+(this year's plan, with a donation of Jane's in 2025 and in 2026: the plan itself and only its
+2026 donation, found by route, not by the year in the path; 168, 182, 186). The clock is fixed
+at 2026-06-15. Tried first on a scratch copy of serve.py (notes 1): these 20 failed, the 4 below passed.
+
+Bug (one bug, four survivors; test `test_a_giving_plan_travels_under_its_own_year`, xfail strict):
+- `x__paths__mutmut_172`: bug: `_paths` reads a giving plan's year from its item's name, but `shared_items` names it "Giving plan 2025" (never digits), so `year` is always None: its documents travel as `/giving?year=None` and `/giving/donations?year=None`, worked out for the current year, and another year's plan sends nothing (`plan_for` refuses it, the path is skipped). The right answer: its own year's documents under `/giving?year=2025` and `/giving/donations?year=2025`. Passing None for `year` changes nothing while it is always None.
+- `x__paths__mutmut_176`: bug: the same; `get_giving`'s year dropped (None by default).
+- `x__paths__mutmut_181`: bug: the same; `list_donations`' year passed as None.
+- `x__paths__mutmut_185`: bug: the same; `list_donations`' year dropped.
+
+Proof: `dongryphon/MoolaKata:47457705485`, success: killed 20, survived 4 (exactly the 4 bug items).
+
+Doubts for the coordinator:
+- The giving bug has a second half on the receiving side: the linked Giving screen (`web/ui/screens/linked.js`, `GivingYear year=${r.name}`) asks for `/giving?year=<the item's name>`, i.e. "Giving plan 2025", so even a fixed server key wouldn't match until the screen reads the year from elsewhere (the item carries none). `test_giving.py`'s `test_a_plan_sent_across_a_link_is_the_plan_itself` builds an Item named "2026", a shape `shared_items` never makes, and its clock year is 2026, which is why 172 to 185 survived it.
+- Not this batch's, seen on the way: `_rows` gets nothing for tax books: `taxes.list_books` answers a `BooksView` (a dict with `books`, `waiting`), not a list, so iterating it yields keys and no tax book ever travels with its row (path ""). The test leaves rows out of its path assertion so as not to pin that; it may be a bug for `_rows`' batch.
