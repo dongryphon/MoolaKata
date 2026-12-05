@@ -181,6 +181,29 @@ def test_documents_expected_received_and_carried_to_next_year(couple):
     ]
 
 
+def test_a_documents_reason_names_its_account_as_typed(server, frozen):
+    """S8.8, S12.3: a reason naming no amount is sent as plain words, the account's name in it
+    as typed, braces and all; one naming an amount carries it as data beside its words."""
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    new_account(jane, name="Brokerage {main}", type="brokerage", institution="Fidelity")
+    bank = new_account(jane, name="Savings {old}", type="savings", institution="Ally")
+    add(jane, bank["id"], "12.00", "2025-12-31", kind="interest")
+    b = book(jane, 2025, [me])
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    assert sorted((e["form"], e["why"]) for e in d["expected"]) == [
+        (
+            "1099 (composite)",
+            "From Brokerage {main}: a taxable brokerage account",
+        ),
+        (
+            "1099-INT",
+            {"text": "From Savings {{old}}: {0:0} or more of interest", "amounts": ["10.00"]},
+        ),
+    ]
+
+
 def test_a_preparer_helps_but_cannot_delete(server, couple):
     jane, _, a_id, _ = couple
     make_user(server, "dave")

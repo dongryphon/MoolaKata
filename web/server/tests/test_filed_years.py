@@ -403,3 +403,79 @@ def test_a_closed_years_question_is_asked_of_the_whole_save_once_its_others_are_
     confirm += [{"code": x["code"], "id": x["id"]} for x in r.json()["asks"]]
     _ok(send(confirm))
     assert w.gains() - before == w.listed() == Decimal(60)
+
+
+# ---------- the parts, read directly ----------
+
+
+def test_a_book_closes_its_year_by_a_live_federal_return_filed_and_no_amendment_prepared(
+    unscoped,
+):
+    """S2.8: a year is closed for a book once its federal return is filed or accepted and no
+    amended federal return is being prepared for it. A state return filed closes nothing; a
+    federal return that amends nothing (a gift tax return in progress beside the 1040) opens
+    nothing; one book's amendment opens only that book; a deleted book or filing counts for
+    nothing (the commit check reads them as the server, so its own filters are what keep them
+    out)."""
+    from moolakata import ids
+    from moolakata.store.entities.taxes import Filing, TaxBook
+    from moolakata.taxes import closed
+
+    s, uid = unscoped
+    made: dict[str, TaxBook] = {}
+
+    def book(name: str, *filings: tuple, deleted: bool = False) -> None:
+        b = TaxBook(id=ids.new_id("TaxBk"), ownerId=uid, year=2025)
+        if deleted:
+            b.mark_deleted(uid)
+        s.add(b)
+        s.flush()
+        original = None
+        for where, form, progress, *rest in filings:
+            f = Filing(id=ids.new_id("Filng"), bookId=b.id, jurisdiction=where, form=form,
+                       place=None if where == "federal" else "Utah", progress=progress,
+                       amendsId=original.id if "amends" in rest else None)  # fmt: skip
+            if "deleted" in rest:
+                f.mark_deleted(uid)
+            s.add(f)
+            s.flush()
+            original = original or f
+        made[name] = b
+
+    book("filed", ("federal", "1040", "filed"))
+    book("accepted", ("federal", "1040", "accepted"))
+    book("amending", ("federal", "1040", "filed"), ("federal", "1040-X", "in progress", "amends"))
+    book("amended", ("federal", "1040", "filed"), ("federal", "1040-X", "filed", "amends"))
+    book("gift return beside", ("federal", "1040", "filed"), ("federal", "709", "in progress"))
+    book("state filed", ("federal", "1040", "not started"), ("state", "TC-40", "filed"))
+    book("filing deleted", ("federal", "1040", "filed", "deleted"))
+    book("book deleted", ("federal", "1040", "filed"), deleted=True)
+    book("open", ("federal", "1040", "in progress"))
+    names = {b.id: n for n, b in made.items()}
+    got = {names[b.id] for b in closed.closing_books(s) if b.id in names}
+    assert got == {"filed", "accepted", "amended", "gift return beside"}
+
+
+def test_a_closed_years_question_names_each_years_move_and_why_to_close_an_account_instead():
+    """S2.8.2: the save's question and a route's refusal name each year's move, in year order,
+    its amount as data (S12.3), and, only when the write deletes an account, that closing it
+    keeps its history."""
+    from moolakata.said import Said
+    from moolakata.taxes import closed
+
+    moves = {2025: Decimal("60"), 2024: Decimal("-50")}
+    named = "2024 by {0:+} and 2025 by {1:+}"
+    amounts = (Decimal(-50), Decimal(60))
+    asked = (
+        f"It changes the realized gains of {named}, a year whose return is filed. The return "
+        "may need amending, and the tax book will list the change."
+    )
+    refused = (
+        f"This changes the realized gains of {named}, a year whose return is filed. Change it "
+        "anyway? The return may need amending, and the tax book will list the change."
+    )
+    keep = " To keep them, close the account instead: a closed account keeps its history."
+    assert closed.question(moves) == closed.question(moves, False) == Said(asked, amounts)
+    assert closed.question(moves, True) == Said(asked + keep, amounts)
+    assert closed.refusal(moves) == closed.refusal(moves, False) == Said(refused, amounts)
+    assert closed.refusal(moves, True) == Said(refused + keep, amounts)
