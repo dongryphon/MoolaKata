@@ -92,3 +92,25 @@ Proof: `dongryphon/MoolaKata:47471196766`: killed 34, survived 4 (the four queue
 Doubts:
 1. As batch 26's doubt 3: the shorthands, `soft_delete` and `versioned` run at import (table declarations), yet each is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate` added, nothing counted standing.
 2. `soft_delete_38`/`_39` (the CHECK's name) are killed by pinning `ck_<Table>_deleted_by`: schema.md names no constraint, but every revision creates the CHECK under that name (`op.f("ck_<Table>_deleted_by")`), so a declaration under another name would drift from the database the revisions build. Say if you'd rather queue them `equivalent:`.
+
+## Batch 28
+
+Files: `web/server/tests/test_store.py` (1 test: `test_a_record_table_has_its_prefixed_id_its_counters_from_1_its_times_and_no_rowid`). `record` (with `_kept` inside it) called at test time on a fresh `MetaData` swapped in for `_base.metadata` (as `test_effective_views_follow_what_records_belong_to` does), with a second counter (`versionBackEnd`); the table created in an in-memory SQLite and judged by SQLite itself (`PRAGMA table_xinfo`, `sqlite_master`, a refused `rowid`, refused ids); no stubs.
+
+Counts: killed 29, standing 0, queued 7, bug 0, still left 0 (36).
+
+Queued:
+- `moolakata.store.tables._base.x__kept__mutmut_3`: equivalent: `nullable=None` writes `NOT NULL` as `False` does (SQLAlchemy tests the flag for falsiness), Alembic's comparison sees no difference from a NOT NULL column, and nothing in the app reads a kept column's flag (schema_check reads only a child's or per-user table's key).
+- `moolakata.store.tables._base.x__kept__mutmut_16`: equivalent: as `_3`, for a counter.
+- `moolakata.store.tables._base.x__kept__mutmut_27`: equivalent: as `_3`, for `createdAt`.
+- `moolakata.store.tables._base.x__kept__mutmut_37`: equivalent: as `_3`, for `updatedAt`.
+- `moolakata.store.tables._base.x_record__mutmut_10`: equivalent: `sqlite_with_rowid=None` writes `WITHOUT ROWID` as `False` does (the dialect tests it for falsiness), and `check_metadata`'s `.get("with_rowid", True)` reads None as not-rowid too.
+- `moolakata.store.tables._base.x_record__mutmut_32`: remove: `soft_delete(table)` never reads its parameter (its columns and CHECK are the same for every table; the CHECK's name comes from the naming convention), so the name passed can go.
+- `moolakata.store.tables._base.x_record__mutmut_21`: remove: `record`'s `**kw` is passed by no caller (every `record(...)` in `src/` gives only `seen` and `counters`), so dropping it changes no table.
+
+Proof: `dongryphon/MoolaKata:47475236416`: killed 29, survived 7 (the seven queued). A scratch-copy trial of all 36 gave the same split beforehand.
+
+Doubts:
+1. As batch 27's doubt 2: `record_37`/`_38` (the id CHECK's name) are killed by pinning `ck_Thing_id`: every revision creates it under `op.f("ck_<Table>_id")`.
+2. As batch 26's doubt 3: `record` and `_kept` run at import (table declarations), yet `record` is a plain function a test calls, so a direct test kills its changes in force; no `# pragma: no mutate`, nothing counted standing.
+3. The four `nullable=None` and the `with_rowid=None` changes are queued `equivalent:` under note 18 (the real judges, SQLite's DDL and Alembic's comparison, see no difference; checked on a scratch copy and with `compare_metadata`), not killed by asserting `column.nullable is False`, which no reader asks.
