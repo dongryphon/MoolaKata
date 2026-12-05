@@ -19,3 +19,7 @@ Queued:
 Proof: dongryphon/MoolaKata:47449323277, killed 13, survived 6 (the 6 queued above). A scratch-copy trial beforehand gave the same split.
 
 Doubts: 49/50 and 5 could instead be killed by pinning a password row's stored value as JSON null, but no requirement or schema.md line states that shape, so I queued them as equivalent and didn't pin storage.
+
+Ruling (coordinator, after the batch): a password setting's row holds no value, its value column JSON null, because S14.4 keeps every secret encrypted on its own, apart from the record, so a settings row never carries a copy of the password, not even a placeholder. Pinned by `test_a_password_settings_row_holds_no_copy_of_it` in `web/server/tests/test_settings_routes.py`: a saved password's row value is `"null"` and the password appears in none of the row's fields; and (note 22, the second guard tested with a hand-made row) a password record answers null even from a row holding text. A scratch-copy trial killed all three: `x__setting_create__mutmut_49`, `x__setting_create__mutmut_50` and `x__setting_current__mutmut_5` are now killed (their names added to `batch-16.names`, so batch 16's proof covers them). 44, 48 and `x__setting_update__mutmut_18` stay queued `equivalent:` as above.
+
+New counts: killed 16, standing 0, queued 3, bug 0, still left 0 (19).

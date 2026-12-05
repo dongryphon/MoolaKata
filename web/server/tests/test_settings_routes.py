@@ -78,6 +78,32 @@ def test_a_password_setting_is_text_or_none(admin_client):
                                                          "A password, or none.")  # fmt: skip
 
 
+def _row(server, key: str):
+    from sqlalchemy import select
+
+    from moolakata.store.entities.core import Setting
+
+    with server.db.read(unscoped="test") as s:
+        row = s.scalars(select(Setting).where(Setting.key == key)).one()
+        s.expunge(row)
+        return row
+
+
+def test_a_password_settings_row_holds_no_copy_of_it(server, admin_client):
+    """S14.4: a secret is kept encrypted on its own, apart from the record, so a password
+    setting's row holds no value (JSON null), never the password nor a placeholder; and its
+    record never answers one, whatever its row held."""
+    from moolakata.store.entities.core import Setting
+    from moolakata.ui import settings as settings_ui
+
+    assert save_settings(admin_client, {"smtpPassword": "app password"}).status_code == 200
+    row = _row(server, "smtpPassword")
+    assert row.value == "null"
+    assert not any("app password" in str(v) for v in vars(row).values())
+    held = Setting(id=row.id, key="smtpPassword", value='"app password"')
+    assert settings_ui._setting_current(None, held) == {"key": "smtpPassword", "value": None}
+
+
 def _no_email(server, username: str) -> None:
     from sqlalchemy import select
 
