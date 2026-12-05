@@ -873,3 +873,77 @@ def test_an_entry_holding_no_date_travels_first_and_moves_no_parts_date():
         (["/accounts/Acct_1/series"], "2025-01-01"),
     ]
     assert [p["docs"] for p in parts] == [[older], [newer]]
+
+
+def _sized(entry: dict, pad: dict, key: str, size: int) -> dict:
+    """`entry` with `pad[key]` grown so the entry is exactly `size` bytes as a part counts it."""
+    from moolakata.links import serve
+
+    pad[key] = ""
+    pad[key] = "x" * (size - serve._size(entry))
+    assert serve._size(entry) == size
+    return entry
+
+
+def _doc_of(path: str, day: str, size: int) -> dict:
+    body = {"id": "Acct_1", "asOf": day}
+    return _sized(
+        {"itemId": "Acct_1", "path": path, "viewer": "", "body": body}, body, "note", size
+    )
+
+
+def _file_of(receipt_id: str, day: str, size: int) -> dict:
+    meta = {"date": day, "amount": None, "payee": None, "transactionId": None}
+    entry = {"id": receipt_id, "itemId": "Acct_1", "length": 9, "sha256": "ab" * 32,
+             "thumbnail": None, "meta": meta}  # fmt: skip
+    return _sized(entry, meta, "text", size)
+
+
+def _change(docs: list[dict], files: list[dict]) -> dict:
+    return {"seq": 7, "asOf": "2026-11-30T12:00:00+00:00", "full": True,
+            "items": [{"id": "Acct_1", "kind": "account", "name": "Checking", "version": 1}],
+            "removed": ["Port_9"], "docsRemoved": [{"itemId": "Bud_3", "path": "/budgets/Bud_3",
+                                                    "viewer": "Usr_2"}],
+            "filesRemoved": ["Rcpt_8"], "docs": docs, "files": files}  # fmt: skip
+
+
+def test_a_change_of_at_most_a_part_travels_whole():
+    """S11.4: only a change over a part (4 MB of documents and files) comes in parts; one of
+    exactly a part travels as it is, one byte more in two parts."""
+    from moolakata.links import serve
+
+    half = serve.PART_BYTES // 2
+    change = _change([_doc_of("/accounts/Acct_1", "2024-01-01", half)],
+                     [_file_of("Rcpt_1", "2024-02-01", half)])  # fmt: skip
+    parts = serve.split(change)
+    assert len(parts) == 1 and parts[0] is change, "the change as it is"
+
+    over = _change([_doc_of("/accounts/Acct_1", "2024-01-01", half)],
+                   [_file_of("Rcpt_1", "2024-02-01", half + 1)])  # fmt: skip
+    assert [len(p["docs"]) + len(p["files"]) for p in serve.split(over)] == [1, 1]
+
+
+def test_a_large_change_fills_each_part_up_to_a_part_oldest_first_its_first_carrying_the_rest():
+    """S11.4: a large change's documents and files travel oldest to newest, each part filled
+    until the next would take it over a part (a part of exactly 4 MB is whole); the first
+    part carries the change's items and what was removed, each after it only its documents
+    and files, at the change's time and never full; each says how far it reaches and how
+    much of the whole has come (S11.7.1)."""
+    from moolakata.links import serve
+
+    p = serve.PART_BYTES
+    jan = _doc_of("/accounts/Acct_1", "2024-01-01", p // 2)
+    feb = _file_of("Rcpt_2", "2024-02-01", p // 2)
+    mar = _doc_of("/accounts/Acct_1/series", "2024-03-01", p // 4)
+    apr = _file_of("Rcpt_4", "2024-04-01", p - p // 4)
+    change = _change([mar, jan], [apr, feb])
+
+    parts = serve.split(change)
+    first = {k: v for k, v in change.items() if k not in ("docs", "files")}
+    assert parts == [
+        {**first, "docs": [jan], "files": [feb],
+         "progress": {"through": "2024-02-01", "bytes": p, "total": 2 * p}},
+        {"asOf": "2026-11-30T12:00:00+00:00", "full": False, "items": [], "removed": [],
+         "docsRemoved": [], "filesRemoved": [], "docs": [mar], "files": [apr],
+         "progress": {"through": "2024-04-01", "bytes": 2 * p, "total": 2 * p}},
+    ]  # fmt: skip
