@@ -705,3 +705,66 @@ def test_the_reading_queue_counts_every_users_live_receipts_by_state_and_the_las
     with server.db.tx(unscoped="test") as s:
         s.get(Receipt, ids[4]).mark_deleted(None)
     assert dt.datetime.fromisoformat(queue()["lastRun"]) == last
+
+
+def test_each_copy_is_re_encrypted_unless_chosen_otherwise_and_another_choice_is_refused(
+    server, admin_client
+):
+    """S15.7.2: Re-encrypt now lists the copies on the host, each re-encrypted by default,
+    deleted or left as chosen; a choice that is none of these is refused at the copies, with
+    its code and words."""
+    import datetime as dt
+
+    from moolakata.store import maintenance
+
+    a = maintenance.backup(server.config, server.store, dt.datetime(2026, 10, 1, tzinfo=dt.UTC))
+    b = maintenance.backup(server.config, server.store, dt.datetime(2026, 10, 2, tzinfo=dt.UTC))
+    path = "/ui/api/settings/keys/reencrypt"
+    e = _error(admin_client.post(path, json={"copies": {a.name: "keep"}}), 422)
+    assert (e["field"], e["code"]) == ("copies", "choice-invalid")
+    assert e["message"] == "Each copy: reencrypt, delete or leave."
+    assert not server.restarting, "nothing scheduled"
+    r = admin_client.post(path, json={"copies": {a.name: "leave"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["copies"] == {a.name: "leave", b.name: "reencrypt"}
+
+
+def test_key_storage_lists_each_copy_with_what_it_is_its_size_and_the_key_it_opens_with(
+    server, admin_client, master_key
+):
+    """S15.7, S16.13: every copy on the host, each with its name, kind, what it is, when it
+    was made, its size, the master key its keyring is under and how it opens; one with no
+    keyring has no master key and opens with none known."""
+    import datetime as dt
+    import os
+
+    from moolakata.store import maintenance
+
+    made = dt.datetime(2026, 10, 1, 3, 0, tzinfo=dt.UTC)
+    b = maintenance.backup(server.config, server.store, made)
+    aside = server.config.data_dir / "before-restore-20261002-030000"
+    aside.mkdir()
+    (aside / "moolakata.db").write_bytes(b"12345")
+    then = dt.datetime(2026, 10, 2, 3, 0, tzinfo=dt.UTC).timestamp()
+    os.utime(aside, (then, then))
+    v = admin_client.get("/ui/api/settings/keys/copies").json()
+    assert v["copies"] == [
+        {
+            "name": b.name,
+            "kind": "backup",
+            "what": "a backup",
+            "made": "2026-10-01T03:00:00Z",
+            "bytes": sum(p.stat().st_size for p in b.rglob("*") if p.is_file()),
+            "masterKey": master.fingerprint(master_key),
+            "opens": "current",
+        },
+        {
+            "name": aside.name,
+            "kind": "before-restore",
+            "what": "what a restore replaced",
+            "made": "2026-10-02T03:00:00Z",
+            "bytes": 5,
+            "masterKey": None,
+            "opens": "unknown",
+        },
+    ]
