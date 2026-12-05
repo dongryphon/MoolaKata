@@ -6,7 +6,7 @@ import datetime as dt
 
 import pytest
 from conftest import make_user, sign_in
-from edits import attach, giving_plan, make, saved
+from edits import attach, giving_plan, make, remove, saved
 from sqlalchemy import select
 
 from moolakata import clock, exactjson, ids
@@ -490,3 +490,107 @@ def test_a_receipts_thumbnail_crosses_named_as_the_webp_it_is(server, jane):
     saved(attach(jane, receipt, a["id"], "account"))
     (sent,) = serve.receipt_files(server, a["id"])
     assert sent["thumbnail"].startswith("data:image/webp;base64,")
+
+
+def _filed(jane, book_id: str, form: str, issuer: str | None, receipt: str | None) -> str:
+    """A document of the book's, `form` from `issuer`, its file `receipt`: its id."""
+    book = make(jane, "TxDoc", bookId=book_id, form=form, issuer=issuer, receiptId=receipt)
+    return next(d["id"] for d in book.parent()["received"] if d["form"] == form)
+
+
+def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was_read(server, jane):
+    """S11.5.1, S14.10.6: a tax book's document files cross as those of its live documents,
+    each named by its form and issuer, with its file's type, length and hash, its thumbnail as an
+    image's data URL the other server keeps (S11.9.6.5), the date and text read from it and
+    the document it belongs to, each None where none is known. A file pruned or deleted, or
+    of a deleted document or another book's, stays home; whatever order the store gives the
+    documents in, none of them stops the rest crossing."""
+    import base64
+
+    from edits import edit
+    from test_receipts import png
+
+    from moolakata.links import changes, serve
+    from moolakata.receipts import retention
+    from moolakata.store.entities.receipts import Receipt
+
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    book, other = (_made(make(jane, "TaxBk", year=y, filers=[me]))["id"] for y in (2025, 2024))
+    read = _upload(jane, "w2.png", png(color=(2, 30, 30)))
+    # A PDF with no page to draw keeps no thumbnail (S9.5).
+    bare = _upload(jane, "1099.pdf", b"%PDF-1.4\n%no page\n")
+    stay = {
+        n: _upload(jane, f"{n}.png", png(color=(20 + k, 30, 30)))["id"]
+        for k, n in enumerate(("gone", "pruned", "deleted", "other"))
+    }
+    w2 = _filed(jane, book, "W-2", "Acme Corp", read["id"])
+    interest = _filed(jane, book, "1099-INT", None, bare["id"])
+    _filed(jane, book, "1098", "Rocket", None)
+    gone = _filed(jane, book, "1099-DIV", "Fund Co", stay["gone"])
+    _filed(jane, book, "1099-B", "Broker Co", stay["pruned"])
+    _filed(jane, book, "1099-R", "Pension Co", stay["deleted"])
+    _filed(jane, other, "W-2", "Acme Corp", stay["other"])
+    saved(edit(jane, "Rcpt", f"/ui/api/receipts/{read['id']}", date="2026-01-31"))
+    (doc,) = (
+        d for d in jane.get(f"/ui/api/tax-books/{book}").json()["received"] if d["id"] == gone
+    )
+    saved(remove(jane, "TxDoc", doc))
+    with server.db.tx(unscoped="test") as s:
+        # The text is the reader's, written by its worker (S9.8).
+        s.get(Receipt, read["id"]).text = "W-2 WAGE AND TAX STATEMENT"
+        retention.mark_pruned(s, [s.get(Receipt, stay["pruned"])], me)
+        # A receipt is deleted only once nothing links to it (S9.7): a deleted one still a
+        # document's file is made by hand, for the check behind that refusal.
+        deleted = s.get(Receipt, stay["deleted"])
+        deleted.deletedAt, deleted.deletedById = clock.now(), me
+    thumbnail = jane.get(f"/ui/api/receipts/{read['id']}/thumbnail").content
+
+    for got in _in_both_row_orders(server, lambda: serve.document_files(server, book)):
+        got = sorted(got, key=lambda f: f["id"])
+        url = {f["id"]: f.pop("thumbnail") for f in got}
+        assert url[bare["id"]] is None
+        assert changes.THUMBNAIL.fullmatch(url[read["id"]])
+        assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
+        read_from = {"date": "2026-01-31", "amount": None, "payee": "W-2 · Acme Corp",
+                     "text": "W-2 WAGE AND TAX STATEMENT", "transactionId": None,
+                     "documentId": w2}  # fmt: skip
+        unread = {"date": None, "amount": None, "payee": "1099-INT", "text": None,
+                  "transactionId": None, "documentId": interest}  # fmt: skip
+        want = [
+            {**read, "itemId": book, "contentType": "image/png", "meta": read_from},
+            {**bare, "itemId": book, "contentType": "application/pdf", "meta": unread},
+        ]
+        assert got == sorted(want, key=lambda f: f["id"])
+
+
+def test_a_file_is_the_links_only_when_its_account_or_tax_book_is_shared_with_receipts(
+    server, jane
+):
+    """S11.5.1: a link's people may have a receipt only when it is a file of an account or a
+    tax book shared with them with Include receipts ticked: never one of an item shared without
+    the tick, nor a receipt of no item shared, whatever else is shared with it."""
+    from moolakata.links import serve
+
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    opened = {"type": "checking", "openingBalance": "100.00", "openingDate": "2026-01-01"}
+    a, b = (_made(make(jane, "Acct", name=n, **opened))["id"] for n in ("Checking", "Savings"))
+    book = _made(make(jane, "TaxBk", year=2025, filers=[me]))["id"]
+    ticked, unticked, form, unshared = (_receipt(jane, shade) for shade in range(4))
+    saved(attach(jane, ticked, a, "account"))
+    saved(attach(jane, unticked, b, "account"))
+    _filed(jane, book, "W-2", "Acme Corp", form)
+    ours = _to_bart(server, ("account", a), ("account", b), ("tax-book", book),
+                    receipts=(a, book))  # fmt: skip
+    allowed = {r: serve.allowed_file(server, ours, r) for r in (ticked, unticked, form, unshared)}
+    assert allowed == {ticked: True, unticked: False, form: True, unshared: False}
+
+
+def test_a_document_hashes_as_its_content_whatever_order_its_keys_were_made_in():
+    """link-protocol.md §4.4: a document worked out again is sent only when its hash differs, so
+    the same content hashes the same however its dicts were built, and other content doesn't."""
+    from moolakata.links import serve
+
+    body = {"id": "a", "rows": [{"x": 1, "y": [2, 3]}], "total": exactjson.loads("70.00")}
+    turned = {"total": exactjson.loads("70.00"), "rows": [{"y": [2, 3], "x": 1}], "id": "a"}
+    assert serve._hash(body) == serve._hash(turned)
+    assert serve._hash(body) != serve._hash({**body, "total": exactjson.loads("70.01")})
