@@ -264,8 +264,8 @@ def test_a_giving_plan_sends_its_owners_giving_never_its_viewers(server, jane):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="mutation bug: a giving plan's documents are worked out for year None (its item is "
-    "named 'Giving plan 2025', never digits), so another year's plan sends nothing",
+    reason="mutation bug (#820): a giving plan's documents are worked out for year None (its "
+    "item is named 'Giving plan 2025', never digits), so another year's plan sends nothing",
 )
 def test_a_giving_plan_travels_under_its_own_year(server, jane):
     """S7.9.1, S11.4: a giving plan's documents are its year's, kept under that year's paths
