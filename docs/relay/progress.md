@@ -173,3 +173,25 @@ Doubts:
 - Tried each change first on a scratch copy of `src/moolakata` (notes items 1 and 30; the unchanged copy passed and a broken copy failed first, the copy deleted after): exactly the 4 counted killed were killed.
 - U+2028 (line separator) and U+0085 (next line) pass the name check though ONE_LINE's words ("on one line") suggest a name with them should be refused; that's the name check's (auth/people), not this lane's, and may be worth an issue.
 - #842's test asserts only the refusal's field (`filedOn`), not its code or words, since the walk named neither.
+
+## Batch 6
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main, so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py` (added `test_a_new_books_refusals_name_their_field_code_and_words`: years 2015 and 2028 refused and 2016 and 2027 made under the clock's 2026, a book without its maker, a second filer not their spouse, and a second book of a year, each by its field, code and words; `test_a_new_book_keeps_its_magi_and_records_its_making_by_its_maker`: the MAGI typed at making read back, and the one Activity row's kind, actor, subject and owner (notes 13a); `test_a_new_books_filers_and_what_it_copies_from_last_year_carry_one_moment`: under a clock a microsecond on at each reading, the maker's filer row's made and accepted moments and the account row copied from last year's book are one instant (notes 24); and the bug's `test_a_new_book_is_made_in_the_moment_its_filers_are`, xfail; helpers `_ticking`, `_made_from_last_year`). The clock is stubbed through `monkeypatch` (as `test_gifts.py` does); everything else is real rows.
+
+Counts (43): killed 43, standing 0, queued 0, bug 0, still left 0.
+
+Killed: `x__make_book__mutmut_4`, `_5`, `_6`, `_8` (the year's bounds, on and past each), `_9`, `_11`, `_15`, `_16`, `_19`, `_20`, `_21`, `_27`, `_29`, `_33`, `_34`, `_37`, `_38`, `_39`, `_69`, `_71`, `_75`, `_76`, `_79`, `_80`, `_81`, `_85`, `_90`, `_91` (the refusals' fields and words), `_99`, `_106` (the MAGI), `_116`, `_124` (one moment), `_130` to `_133`, `_137` to `_143` (the Activity row).
+
+Bug found beside the batch (not one of its survivors, so outside the counts):
+
+- bug: a new book's own row (`TaxBook.createdAt`, taken when the entity is built) is stamped before the moment `_make_book` reads for its filers and copied rows (`now = clock.now()` after the flush), so under a moving clock one save carries two instants (notes 24). `test_taxbooks.py::test_a_new_book_is_made_in_the_moment_its_filers_are`, `xfail(strict=True, reason="mutation bug: a new book's own row is stamped before the moment its filers and copied rows carry")`.
+
+Proof: `dongryphon/MoolaKata:48244505330`, killed 43 (about 30 minutes). Every one counted killed shows killed.
+
+Doubts:
+
+- Tried each change first on scratch copies of `src/moolakata` (notes items 1 and 30; the unchanged copy passed and a broken copy failed first, the copies deleted after): all 43 were killed.
+- The bug's test asserts only the book against its filer. The Activity row (`Activity.createdAt`, also built from its own reading) is a second instant of the same save; I didn't put it in the xfail, not knowing whether notes 24's "everything one save records" takes in the Activity entry. If it does, add it to the same test.
+- Also seen, not a survivor: `_make_book` drops `carryoverShareShort` and `carryoverShareLong` sent with a new book (`BookRecord` takes them; only `_book_update` sets them), so a share typed when the book is made is lost without a refusal. It may be a bug (the save answers 200 with nulls) or a field the create form never sends; not tested here.
