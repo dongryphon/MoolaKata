@@ -485,3 +485,37 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b15-trial`, deleted after). The unchanged copy passed, and exactly the 39 counted killed failed. `x__filing_create__mutmut_16` survived my new tests alone and was killed by batch 8's test.
 - `_filing_update`'s `books.get(..., "write")` is a second guard behind `_own_filing` (the save's `editable`), as `_doc_update`'s second `_own_doc` call is behind `_doc_editable`; both are counted killed per notes 22.
+
+## Batch 16
+
+Coordinator's ruling on batch 15: both doubts ruled as written.
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale. `_payment_values` is a save's, not an every-test function (notes 28, 38), so all 36 went in the proof.
+
+Files: `web/server/tests/test_taxbooks.py`. Added `test_an_estimated_payments_refusals_name_their_field_code_and_words`, through the save. It covers:
+- quarter 0 with an amount of -0.01, refused at both fields at once, then quarter 5 and an amount of -100 each alone, each by its field, code and words;
+- a transaction taken off, and one never made, refused at `transactionId`;
+- quarter 4 with an amount of 0, matched to a live transaction, kept as given (each bound, S8.15).
+
+No stubs.
+
+Counts (36): killed 34, standing 0, queued 2, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__payment_values__mutmut_37`, `_38` (line 1059, the Problem's own code or words `None`): remove: refuse_all(e) in place of the raise (notes 39). The save's `attempt` reads only the refusals' fields when there are any.
+
+Killed:
+- `x__payment_values__mutmut_5` (quarter 4 kept), `_8`, `_10`, `_14`, `_15`, `_18`, `_19` (quarter-invalid's field and words).
+- `_20`, `_21` (an amount of 0 kept), `_23`, `_25`, `_29`, `_30`, `_33` to `_35` (amount-invalid's field and words).
+- `_39`, `_43` (both refusals at once, each at its field).
+- `_47`, `_49` (a live transaction found), `_54`, `_56`, `_60` to `_62`, `_65` to `_67` (the not-found refusal's field and words), `_68` to `_73` (the account checked as the saver's).
+
+Each range takes only its survivors.
+
+Proof: `dongryphon/MoolaKata:48316001485`, killed 34, survived 2 (about 28 minutes). Every one counted killed shows killed; the 2 that survived are the 2 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b16-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 34 counted killed were killed.
+- Batch 9's `test_a_filing_reads_back_as_saved_…` already makes a quarter-4 payment matched to a transaction, so the round's records (which predate it) may overstate what was left; the new test pins every rule on its own either way.
