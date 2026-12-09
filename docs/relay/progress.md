@@ -259,3 +259,42 @@ Doubts:
 - I tried each change first on scratch copies of `src/moolakata` (notes items 1, 30 and 37; scratch named `lane-23-b8-*`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 18 counted killed were killed.
 - With `-W error::sqlalchemy.exc.SAWarning` the three `get(X, None)` changes are killed by `test_documents_expected_received_and_carried_to_next_year` and the new filing test. If the owner wants SQLAlchemy warnings to fail tests project-wide (pytest's `filterwarnings`), they become killed; that change is outside this lane.
 - `x__label__mutmut_2`, `_8` and `_9` count as killed per notes 22. The `"Federal"` branch gives what `jurisdiction.title()` gives for every row a save makes, so it could equally be read as `remove:`.
+
+## Batch 9
+
+Notes 25: `ui/taxes.py` (and `taxes/books.py`) are the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_a_filing_reads_back_as_saved_its_live_payments_by_quarter_and_its_own_documents`: a federal return with every field set, an amendment of it, and a Utah return. It checks each filing's carried figures (some, or none), its live payments only (one deleted), and the documents filed with it.
+- `test_a_filings_payments_are_by_quarter_however_the_database_returns_them`: a direct `_filing` read under `PRAGMA reverse_unordered_selects` OFF and ON (notes 16a). The route read alone didn't kill `_3`, because the `filingId` index scan already gave quarter order.
+- `test_a_reader_may_add_the_accounts_they_see_that_the_book_neither_counts_nor_leaves_out`: a joint book with Gail's accounts shared to Jane. John added one, then lost sight of it, so it no longer counts. The test checks counted, left out and addable, each with its own row and version or none, and that re-adding updates John's row.
+- `test_a_books_carryover_shares_read_back_as_typed`.
+- `test_last_years_joint_book_is_named_by_both_its_filers`: compares the two names as a sorted pair (see the doubts).
+- `test_an_account_a_book_of_another_year_changes_is_added_to_this_one_too`.
+- `test_a_documents_reason_names_its_account_as_typed` (batch 2's) now also checks each expected document's `accountId`.
+
+No stubs.
+
+Coordinator's ruling (#842 item 2, notes 36): `web/server/tests/test_accounts.py`'s `test_a_typed_reinvestment_untyped_is_an_untyped_dividend_and_a_money_markets_is_interest` pinned SWVXX (a money market fund) as interest. It is restated in two tests:
+- `test_a_typed_reinvestment_untyped_is_an_untyped_dividend_and_a_sweeps_is_interest`: a `cash`-class sweep's reinvested income is interest, with no dividend type.
+- `test_a_money_market_funds_reinvested_income_is_an_ordinary_dividend`: `xfail(strict=True, reason="walk: … (#842)")`. It fails today with ("interest", …, None) where ("dividend", …, "ordinary") is expected.
+
+Neither test is in the counts. The old pin killed changes to `"money-market"` in `ui/transactions._reinvested`'s interest classes (line 1499). Each such change makes a fund's income a dividend, so the strict xfail now kills them (it passes, XPASS strict). None is killed only through the old behaviour, so none becomes `remove:`. They are lane 28's module (stale), not tried here.
+
+Counts (40): killed 35, standing 0, queued 5, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__filing__mutmut_84` (line 581, `f.carried or "{}"` → `or "XX{}XX"`): remove: the fallback is never used. `Filing.carried` is NOT NULL with `'{}'` as its default, the entity's default is `"{}"`, and every save writes `_carried_json` (at least `"{}"`). `_filing_current` has the same fallback.
+- `moolakata.ui.taxes.x_detail__mutmut_5`, `_6` (line 593, the `as_server` reason's words): equivalent: unread text.
+- `moolakata.ui.taxes.x__book_account_filer__mutmut_5`, `_9` (line 675, `books.get(..., "read")` → `None` / left to its default): equivalent: `books.get`'s default is `"read"`, and `{"read": None, …}.get(None, None)` asks no permission, the same as "read".
+
+Killed: `x__filing__mutmut_6`, `_7` (another filing's payment, a deleted one); `_3` (by quarter, in either row order); `_13`, `_16` to `_19`, `_22`, `_24` to `_28`, `_71`, `_73`, `_74` (every field as saved); `_83`, `_85` (carried figures); `_86`, `_90` (each filing's own documents, with their account); `x__detail__mutmut_22`, `_25` to `_27` (addable); `_90`, `_93`, `_102`, `_105` (each account's own row in this book); `_42`, `_43` (carryover shares); `_120` (an expected document's account); `_160`, `_161` (last year's joint filers); `x__book_account_create__mutmut_20` (another year's row doesn't block this book's).
+
+Proof: `dongryphon/MoolaKata:48265333461`, killed 35, survived 5 (about 50 minutes). Every one counted killed shows killed; the 5 that survived are the 5 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy of `src/moolakata` (notes 1, 30 and 37; scratch named `lane-23-b9-*`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 35 counted killed were killed.
+- Last year's `filers` text joins `ly.filers` in `books.filers` order (by `createdAt`). Both filers' rows of a joint book are one save's and carry one instant (notes 24), so the order is a tie left to row order (notes 16a, #778). The test compares the two names as a sorted pair rather than pin "John and Jane". `reverse_unordered_selects` didn't flip the order here, so I couldn't show the tie failing and wrote no xfail. If the owner wants this text men first, as the book's label is (S10.10.7), that's a rule to state, and the test can then pin it.
+- `test_a_reader_may_add_…` rests on S8.14.2's "an added account counts only while the filer who added it can still see it". That is the one way today that an account the reader may add has a live row in the book. A `counted=False` row for an account no filer owns is another such way.
