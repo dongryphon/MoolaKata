@@ -1398,3 +1398,39 @@ def test_a_refused_dependents_problem_is_its_first_refusals_code_and_words():
         ["claimedAs", "months"],
     )
     assert problem(months=13) == (422, "months-invalid", "From 0 to 12.", ["months"])
+
+
+def test_a_dependent_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one(
+    server, couple
+):
+    # S8.14.5: a dependent changed or taken off that was taken off already, or never made, is
+    # refused as not found, with the code and words every missing record has. S10.3: a book
+    # shared to read can't be changed, so its reader neither changes nor takes off a dependent.
+    jane, _, a_id, _ = couple
+    make_user(server, "erin")
+    erin = sign_in(server, "erin")
+    e_id = erin.get("/ui/api/session").json()["user"]["id"]
+    b = book(jane, 2026, [a_id])
+    assert share(jane, "tax-book", b["id"], users={e_id: "read"}).status_code == 200
+    kid, gran = person(jane, "Bart Doe", "male", birthYear=2012), person(jane, "Candace Doe")
+    d = dependent(jane, b["id"], kid).json()
+    fields = {"bookId": b["id"], "personId": kid, "months": 6}
+
+    def refusal(r, status):
+        assert r.status_code == status, r.text
+        (e,) = r.json()["errors"]
+        return e["field"], e["code"], e["message"], e["id"]
+
+    read_only = (None, "read-only", "This tax book is shared with you to read.", d["id"])
+    assert refusal(change(erin, "TxDep", d, **fields), 403) == read_only
+    assert refusal(remove(erin, "TxDep", d), 403) == read_only
+    assert saved(change(jane, "TxDep", d, **fields))["months"] == 6
+
+    g = dependent(jane, b["id"], gran, claimedAs="qualifying relative").json()
+    assert remove(jane, "TxDep", g).status_code == 200
+    gone = {"id": g["id"], "version": g["version"] + 1}
+    never = {"id": new_id("TxDep"), "version": 1}
+    for record in (gone, never):
+        missing = (None, "not-found", "Not found", record["id"])
+        assert refusal(change(jane, "TxDep", record, bookId=b["id"], personId=gran), 404) == missing
+        assert refusal(remove(jane, "TxDep", record), 404) == missing
