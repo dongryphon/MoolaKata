@@ -246,3 +246,30 @@ Doubts:
 1. `x_uses__mutmut_27` (`q.where(None)` for receipts) is killed, not standing: SQLAlchemy renders `where(None)` as `WHERE NULL`, so no receipt counts at all. The `deleted == false()` it replaces is a filter the Receipt view also applies (a deleted receipt has no rows there), so a change dropping only the filter would be `standing: filter`.
 2. A tag's save answer always says `uses: 0` (`read` calls `tag_out` without uses), also for a renamed tag that records carry: `test_a_rename_…` saves a rename of a tag on a transaction and a rule and the answer says 0. The tag box reads uses from `/ui/api/tags`, so nothing shows it today; the test pins only a new tag's 0, which is true. If the save's answer should be right for a rename too, it's a bug for the owner (not filed, nothing pinned).
 3. `_change`'s base of 0: the quote sources refuse a price of 0 or less (coinbase, cboe), so a 0 close reaches `_change` only from another price's path (a typed or imported price, if one may be 0). The direct test pins the rule (no change from a base of nothing, rather than a division by it); if no 0 close can be stored, `<= 0` could be `is None`-only (`shape:`).
+
+## Batch 26
+
+Files: `web/server/tests/test_watchlist.py` (six tests added: `test_a_quote_without_a_close_shows_its_source_by_name_and_no_change`, `test_two_closes_give_a_days_change`, `test_a_coins_quote_is_dated_and_aged_by_utc_and_its_close_by_calendar_days`, `test_a_closes_source_is_its_live_close_of_that_day_whatever_the_row_order`, `test_a_watchlist_is_its_users_live_entries_in_the_order_added_even_read_as_the_server`, `test_a_symbol_is_taken_only_by_its_adders_own_live_entry_even_read_as_the_server`, with the helper `_read_both_ways`; `test_a_quote_on_the_day_of_the_last_close_gives_way_to_it` now also pins that nothing of the quote shows), `web/server/tests/test_tag_uses.py` (batch 25's ruling 2: `test_a_renamed_tags_save_answer_counts_what_carries_it`, `xfail(strict=True)` citing #850; not one of this batch's survivors). `watchlist.py` is the same at 849031dd and MojoKata main 45edfe7c (note 25: nothing stale). Batch 25's ruling 3: `_change`'s `<= 0` stays as a second guard (note 22), its kills as they are; nothing changed for it.
+
+The closes, quotes and instruments are hand-made rows (`Price`, `Quote`, `repo.instrument`), as the price refresh writes them; the entries go through the save, except in the two "read as the server" tests and the row-order test, which call `rows` and `_create` with an unscoped session (the standing access-check kind tested unscoped, as batch 25) on hand-made `WatchedInstrument` rows (chosen `createdAt` and ids, one removed, one another user's). `_create`'s `ctx.request` is a stand-in holding only the server, for the after-work it registers. The row-order tests read in both `reverse_unordered_selects` states (note 16a). The coin test fixes the clock at a Saturday noon in New York.
+
+Counts: killed 22, standing 0, queued 11, bug 0, still left 0 (33).
+
+Queued:
+- `x_rows__mutmut_5`: equivalent: `order_by(createdAt, None)`. Entries added at one instant come out in id order anyway: SQLite gives the tied rows in id order in both `reverse_unordered_selects` states, even with the later id stored first and on the earlier instrument (tried in a scratch copy). The test pins the order the code states (#778); the change can't show here.
+- `x_rows__mutmut_7`: equivalent: as 5, the id tie-break left out.
+- `x_rows__mutmut_37`: mark: the 10 days the close history reaches back before a year ago to find the close a year back is a window chosen in code (S4.3 and S12.2.12 name only "a year back"), so a tuning value (note 14).
+- `x_rows__mutmut_191`: equivalent: `dayChange`'s `if price is not None`. Price and base are set together, so with no price the base is None too and `_change` answers None either way.
+- `x_rows__mutmut_198`: equivalent: as 191, `yearChange`: with no price there are no closes, so nothing a year back either.
+- `x__create__mutmut_92`: equivalent: the `ctx.after` key only runs the prices refresh once per save (as batch 16's 129–142); no other after-work uses it, so None runs the same.
+- `x__create__mutmut_96`: equivalent: as 92, "XXwatchlist.pricesXX".
+- `x__create__mutmut_97`: equivalent: as 92, "WATCHLIST.PRICES".
+- `x__create__mutmut_102`: equivalent: as 92, the quotes run's key None.
+- `x__create__mutmut_106`: equivalent: as 102, "XXwatchlist.quotesXX".
+- `x__create__mutmut_107`: equivalent: as 102, "WATCHLIST.QUOTES".
+
+Proof: dongryphon/MoolaKata:48271434206, killed 22, survived 11 (the 11 queued above). A scratch-copy trial beforehand gave the same split (the unchanged copy passes, a deliberately broken one fails).
+
+Doubts:
+1. The first trial ran an unchanged copy that failed: two entries added at the fixed clock's one instant are listed in id order, which is random between them. Two tests now sort what they compare; the trial was run again from scratch.
+2. 191 and 198 can't be tested apart from their callers (the guard is inside `rows`), so note 22's hand-made row doesn't reach them; I queued them `equivalent:`. If the owner prefers, they could be `remove:` (the guards restate `_change`'s own `base is None`).
