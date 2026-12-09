@@ -232,3 +232,30 @@ Doubts:
 - I tried each change first on scratch copies of `src/moolakata` (notes items 1 and 30). The unchanged copy passed and a broken copy failed first, and the copies were deleted after. Exactly the 25 counted killed were killed.
 - A joint book's dependents left out (past a qualifying child's age) are never named to anyone. The copy runs when the second filer accepts, and `accept` returns a `BookRow` without them. S8.14.4 doesn't state the naming; only the Create toast (`web/ui/screens/taxes.js`) shows it, for a single filer's book. If the owner means them named on a joint book too (in the accept's answer, or in Activity), that's a gap, and `_49`'s `shape:` line goes.
 - The #841 xfail now also covers the copied dependent's own row (`TaxBookDependent.createdAt`). `dependents.carry_over` builds it without `now`, so it takes its own reading. That code is in `taxes/dependents.py`, which is lane 28's, stale module; the fix may land there.
+
+## Batch 8
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main, so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_a_filings_label_and_its_results_payment_read_as_written`: an original, an amended and a state return's labels; a result paid with a payee, and one with none.
+- `test_a_documents_issuer_account_and_filing_read_as_written`: a filed document with its issuer, account and filing, and a received one with none.
+- `test_a_federal_return_is_named_federal_whatever_place_it_holds`: a direct test of `_label` on a hand-made federal `Filing` holding a place (notes 22).
+
+No stubs.
+
+Counts (21): killed 18, standing 0, queued 3, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__doc__mutmut_3` (line 507, `if d.accountId` → always), `moolakata.ui.taxes.x__doc__mutmut_10` (line 510, `if d.receiptId` → always), `moolakata.ui.taxes.x__paid__mutmut_3` (line 532, `if t_id` → always): equivalent: `Session.get(X, None)` returns None, so the output is the same. It only warns (SQLAlchemy's `SAWarning`, "fully NULL primary key identity cannot load any object"), and the tests don't turn warnings into errors.
+
+Killed: `x__doc__mutmut_1`, `_2`, `_5`, `_18`, `_19`, `_20`, `_21`, `_37` (a document's issuer, account id and name, filing); `x__label__mutmut_12`, `_14`, `_15` (" (amended)"); `x__label__mutmut_2`, `_8`, `_9` (the direct test of a federal return holding a place: a second guard beside the save's storing no place for one, notes 22, so no line queued); `x__paid__mutmut_19`, `_20`, `_21`, `_22` (the payee, and a payment with none read without a gap).
+
+Proof: `dongryphon/MoolaKata:48258650603`, killed 18, survived 3 (about 30 minutes). Every one counted killed shows killed; the 3 that survived are the 3 queued above.
+
+Doubts:
+
+- I tried each change first on scratch copies of `src/moolakata` (notes items 1, 30 and 37; scratch named `lane-23-b8-*`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 18 counted killed were killed.
+- With `-W error::sqlalchemy.exc.SAWarning` the three `get(X, None)` changes are killed by `test_documents_expected_received_and_carried_to_next_year` and the new filing test. If the owner wants SQLAlchemy warnings to fail tests project-wide (pytest's `filterwarnings`), they become killed; that change is outside this lane.
+- `x__label__mutmut_2`, `_8` and `_9` count as killed per notes 22. The `"Federal"` branch gives what `jurisdiction.title()` gives for every row a save makes, so it could equally be read as `remove:`.
