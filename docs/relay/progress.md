@@ -585,3 +585,28 @@ Doubts for the coordinator:
 - `_out` 92, 105: the `srv=None` default reads as a way to show a link without its copy and outgoing list, but nothing calls it so; a direct `_out(s, link)` test would only pin "no server, no copy", which no requirement states, so I queued both `remove:` (notes 3) rather than kill them by such a test.
 - `_out` lists a remote user set inactive there among the link's people (no `User.active` filter), as the admin may want to see them; S11.3 says the peer sends only its active users, so such a user is only kept from an earlier directory. Not a survivor; no test pins it either way.
 - The join's unreachable test stubs the network (`linkpair.Wire` with no server added), the outside boundary, and sets the guard's resolver to a LAN address as `linkpair.make_server` does; nothing of the server is stubbed.
+
+## Batch 50
+
+`links._act` (15) and `links._copy_problem` (2), of `ui/links.py`. Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25). Batch 49's rulings: its `remove:` lines stand; an inactive remote user listed among a link's people is right (R3.14).
+
+Files: `web/server/tests/test_links_copy_and_incoming.py`.
+
+Counts (17): killed 17, standing 0, queued 0, bug 0, still left 0.
+
+Killed: by `test_a_change_to_a_link_answers_the_link_with_its_copy_and_what_it_sends` (Lock now on an
+active link through Settings › Linked Servers answers the link as the list shows it, its copy
+whole; `_act` 29, 32), `test_a_link_gone_by_the_time_a_change_answers_is_not_found` (a direct
+call of `_act` with a change that does nothing, for an id never made and a hand-made link put
+aside (deleted): 404 `not-found`, "No such link."; `_act` 13, 15 to 26; the check is a second
+guard behind each change's own refusal (`manage._get`, `copies._link`), notes 22, so the request
+is a stand-in carrying only the server and the caller only its id) and
+`test_an_access_key_is_refused_for_a_link_not_there_with_one_or_not_active` (Create the Access
+Key through the route: 404 for no link, 409 `key-exists` for one keyed, 422 `link-not-active`
+for a pending one, each in its words; `_copy_problem` 9, 14). Tried first on a scratch copy
+(notes 1, 30, 37; the unchanged copy passed, a broken one failed): all 17 failed.
+
+Proof: `dongryphon/MoolaKata:48296398632`, success: killed 17, survived 0.
+
+Doubts for the coordinator:
+- `_act`'s not-found check is reached by no route today (every change refuses a link not there first), so it is killed by a direct call (notes 22). A link put aside by a join between the change and its answer is the one way a request could reach it.
