@@ -638,3 +638,23 @@ Proof: `dongryphon/MoolaKata:48340628785`: killed 17, survived 4 (the four queue
 Doubts for the coordinator:
 1. `_carried_in` 46 (raw passed down): killed by a direct test of the docstring's rule (a raw ledger leaves wash sales out, of the lots it carries in too). Through the one raw caller, `washes._recompute`, it matters only for a pair from an account outside the household (a shared account of another owner, paired by hand through `_transfer_with` with write access): that source's stored wash sales are final, not being worked out, so leaving them out of the carried basis may understate it. Owner's call whether raw should stop at the household's edge; if so, the test's rule changes.
 2. `_load` 29 is a second guard (a lot's account is its transaction's), killed by a hand-made row per notes 22; no `remove:` line.
+
+## Batch 38
+
+`moolakata/store/repos/ledger.py` `keep_position` (24), `_option` (12) and `apply_import` (1), from the fresh runs at 242f5840 (pguerrant 47450032123 + 48238275503); the module's code is the same on the branch.
+
+Files (new, one per function, notes 42): `web/server/tests/test_repos_ledger_keep_position.py` (a check kept once a day and instrument, or label for an unknown security, new figures replacing; a holding kept once a day and instrument, never for cash or no shares; both carry their import; a deleted check or holding is not found again, kept anew), `test_repos_ledger_option.py` (through `apply_import`: a contract holds the shares the file gives, else 100; an adjusted root is not named against a put of the same expiry, a call of another expiry or an adjusted call of the same root, and `FDX1` is named against the FDX call, its whole warning; a deleted adjusted contract is not the one a file's trade takes). No stubs; contracts made by `options.contract` and `adjust.adjusted_contract`, held by a buy-to-open.
+
+Counts (37): killed 33, standing 0, queued 4, bug 0, still left 0.
+
+Killed (33): `keep_position` 8, 10, 15, 17, 18, 24, 30, 53, 54, 56, 57, 58, 60, 62, 63, 64, 65, 68, 69, 70, 73, 74, 83, 90 (57's "XXcashXX" differs for every real cash flag, so not notes 13b); `_option` 16, 22, 23, 24, 39, 53, 64, 65, 70.
+
+Queued (4):
+- `x__option__mutmut_4`: equivalent: `parse_occ("XXXX")` is None as `parse_occ("")` is (no OCC ticker), so a name missing goes on to the next either way.
+- `x__option__mutmut_71`: equivalent: differs only when the root is "XXXX" (notes 13b), and an adjusted root ends in a digit (`ADJUSTED_ROOT`), so never.
+- `x__option__mutmut_92`: equivalent: `break` leaves the loop for the function's `return None`; `return` returns the same None.
+- `x_apply_import__mutmut_5`: equivalent: unread text: the `as_server` reason (notes 4).
+
+Proof: `dongryphon/MoolaKata:48347530297`: killed 33, survived 4 (the four queued). A scratch-copy trial (unchanged copy passes, a broken copy fails) showed the same.
+
+Doubts for the coordinator: none.
