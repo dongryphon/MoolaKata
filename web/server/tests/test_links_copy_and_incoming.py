@@ -1,16 +1,18 @@
 """Settings › Linked Servers as an admin sees each link (requirements S11.7, S11.9): its copy's
-access key, size, items and whether it is unlocked, and the shares it brings in, oldest first."""
+access key, size, items and whether it is unlocked, and the shares it brings in and sends,
+oldest first."""
 
 import datetime as dt
 import json
 
 import pytest
 from conftest import make_user, sign_in
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from moolakata import clock, ids
 from moolakata.links import copies
 from moolakata.store.entities.links import Link, LinkedItem
+from moolakata.store.entities.users import User
 
 # A fixed moment, so the times a link shows are exactly the ones set.
 T0 = dt.datetime(2026, 6, 15, 12, tzinfo=dt.UTC)
@@ -150,3 +152,77 @@ def test_what_a_link_brings_in_is_listed_oldest_share_first_naming_its_people(
             assert incoming() == want, reverse
         finally:
             event.remove(server.db.engine, "begin", order)
+
+
+def _directory(s, link_id: str, *names: str) -> dict[str, User]:
+    """The peer's users as its directory names them, kept here as remote users by name."""
+    from moolakata.links import manage
+
+    users = [{"id": n.lower(), "displayName": n} for n in names]
+    manage.apply_directory(s, s.get(Link, link_id), {"users": users})
+    return {u.displayName: u for u in s.scalars(select(User).where(User.linkId == link_id))}
+
+
+def _share(s, kind: str, target: str, user: User, at: dt.datetime, receipts=False) -> None:
+    from moolakata.store.entities.sharing import SHARE_ENTITIES
+    from moolakata.store.tables.shares import CLASSES, SHARES
+
+    s.add(SHARE_ENTITIES[kind](id=ids.new_id(SHARES[kind].info["prefix"]), targetId=target,
+                               accessClassId=CLASSES["read"], userId=user.id, createdAt=at,
+                               includeReceipts=receipts))  # fmt: skip
+
+
+def test_what_a_link_sends_is_one_entry_per_item_naming_its_live_people_there(
+    server, admin_client, fixed
+):
+    """S11.7, S11.3: what flows out over a link, as its admin sees it: one entry per item shared
+    with the link's people who aren't removed there, its kind, its owner here (none for an item
+    no one owns), when it was first shared with them, those people by name, and whether any of
+    their shares includes receipts; the oldest share first. A share with someone here, with
+    another link's people or with someone the peer removed isn't sent, nor one of an item since
+    deleted, wherever it falls among the others."""
+    from moolakata.store.entities.accounts import Account
+    from moolakata.store.entities.education import Person
+
+    make_user(server, "jane")
+    make_user(server, "bob")
+    ours, theirs = _link(server, []), _link(server, [])
+    hour = dt.timedelta(hours=1)
+    with server.db.tx(unscoped="test") as s:
+        jane, bob = (
+            s.scalars(select(User).where(User.username == n)).one() for n in ("jane", "bob")
+        )
+        _directory(s, ours, "Bart", "Lisa", "Maggie")
+        remote = _directory(s, ours, "Bart", "Lisa")  # Maggie removed there
+        bart, lisa = remote["Bart"], remote["Lisa"]
+        patty = _directory(s, theirs, "Patty")["Patty"]
+
+        def account(name: str, deleted: bool = False) -> str:
+            a = Account(id=ids.new_id("Acct"), ownerId=jane.id, name=name, type="checking")
+            if deleted:
+                a.mark_deleted(None)
+            s.add(a)
+            return a.id
+
+        checking, savings = account("Checking"), account("Savings")
+        # A person no user owns, as a user's own person is (S10.10.1).
+        abe = Person(id=ids.new_id("Persn"), name="Abe", sex="male")
+        s.add(abe)
+        s.flush()
+        _share(s, "account", account("Closed", deleted=True), bart, T0 - 4 * hour)
+        _share(s, "account", checking, bart, T0 - 3 * hour)
+        _share(s, "account", checking, bob, T0 - 3 * hour)  # someone here
+        _share(s, "account", checking, lisa, T0 - 2 * hour, receipts=True)
+        _share(s, "account", savings, patty, T0 - 3 * hour)  # the other link's
+        _share(s, "account", account("Maggie's"), remote["Maggie"], T0 - 3 * hour)
+        _share(s, "account", savings, bart, T0 - hour)
+        _share(s, "person", abe.id, lisa, T0)
+
+    assert _links(admin_client)[ours]["outgoing"] == [
+        {"kind": "account", "ownerName": "Jane", "sharedAt": _iso(T0 - 3 * hour),
+         "names": ["Bart", "Lisa"], "includeReceipts": True},
+        {"kind": "account", "ownerName": "Jane", "sharedAt": _iso(T0 - hour),
+         "names": ["Bart"], "includeReceipts": False},
+        {"kind": "person", "ownerName": "", "sharedAt": _iso(T0),
+         "names": ["Lisa"], "includeReceipts": False},
+    ]  # fmt: skip
