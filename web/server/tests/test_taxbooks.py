@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from conftest import make_user, sign_in
-from edits import asked, change, create, make, plain, remove, saved, share
+from edits import asked, change, create, make, new_id, plain, remove, saved, share
 from test_accounts import add, new_account, upload
 from test_save import made_at
 
@@ -1317,3 +1317,27 @@ def test_a_filings_payments_are_by_quarter_however_the_database_returns_them(ser
         finally:
             s.connection().exec_driver_sql("PRAGMA reverse_unordered_selects = OFF")
     assert quarters == [[1, 3, 4], [1, 3, 4]]
+
+
+def test_a_book_account_change_taken_off_or_never_made_is_not_found(couple):
+    # S8.14.2: a change to what a book counts that was taken off, or never made, is refused
+    # as not found, with the code and words every missing record has.
+    jane, _, a_id, _ = couple
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    b = book(jane, 2026, [a_id])
+    d = saved(create(jane, "TxBkA", bookId=b["id"], accountId=brk["id"], counted=False))
+    (left,) = d["leftOut"]
+    row = {"id": left["rowId"], "version": left["rowVersion"]}
+    assert remove(jane, "TxBkA", row).status_code == 200
+    gone = {"id": row["id"], "version": row["version"] + 1}
+    never = {"id": new_id("TxBkA"), "version": 1}
+    for record in (gone, never):
+        r = change(jane, "TxBkA", record, bookId=b["id"], accountId=brk["id"], counted=True)
+        assert r.status_code == 404, r.text
+        (e,) = r.json()["errors"]
+        assert (e["field"], e["code"], e["message"], e["id"]) == (
+            None,
+            "not-found",
+            "Not found",
+            record["id"],
+        )
