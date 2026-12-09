@@ -183,15 +183,20 @@ def test_documents_expected_received_and_carried_to_next_year(couple):
 
 def test_a_documents_reason_names_its_account_as_typed(server, frozen):
     """S8.8, S12.3: a reason naming no amount is sent as plain words, the account's name in it
-    as typed, braces and all; one naming an amount carries it as data beside its words."""
+    as typed, braces and all; one naming an amount carries it as data beside its words. Each
+    expected document names the account it is from."""
     make_user(server, "jane")
     jane = sign_in(server, "jane")
     me = jane.get("/ui/api/session").json()["user"]["id"]
-    new_account(jane, name="Brokerage {main}", type="brokerage", institution="Fidelity")
+    brk = new_account(jane, name="Brokerage {main}", type="brokerage", institution="Fidelity")
     bank = new_account(jane, name="Savings {old}", type="savings", institution="Ally")
     add(jane, bank["id"], "12.00", "2025-12-31", kind="interest")
     b = book(jane, 2025, [me])
     d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    assert sorted((e["form"], e["accountId"]) for e in d["expected"]) == [
+        ("1099 (composite)", brk["id"]),
+        ("1099-INT", bank["id"]),
+    ]
     assert sorted((e["form"], e["why"]) for e in d["expected"]) == [
         (
             "1099 (composite)",
@@ -1104,3 +1109,211 @@ def test_a_federal_return_is_named_federal_whatever_place_it_holds():
 
     f = Filing(id="Filng_1", bookId="TaxBk_1", jurisdiction="federal", place="Utah", form="1040")
     assert _label(f) == "Federal · 1040"
+
+
+def test_a_filing_reads_back_as_saved_its_live_payments_by_quarter_and_its_own_documents(couple):
+    # S8.15, S8.16, S8.17: a filing shows every field as saved, its figures carried, its own
+    # live estimated payments by quarter whatever order they were entered in, and the
+    # documents filed with it; another filing's payments and documents are that one's.
+    jane, _, a_id, _ = couple
+    bank = new_account(jane, name="Checking")
+    refund = add(jane, bank["id"], "1240.00", "2026-06-20", payee="IRS TREAS 310")
+    q1 = add(jane, bank["id"], "-1500.00", "2025-04-14", payee="IRS USATAXPYMT")
+    b = book(jane, 2025, [a_id])
+
+    def pay(quarter, due, **kw):
+        return {"quarter": quarter, "dueDate": due, "amount": "1500", **kw}
+
+    fields = {
+        "form": "Form 1040",
+        "filingStatus": "Single",
+        "preparedBy": "Pat Preparer",
+        "sentBy": "paper",
+        "progress": "accepted",
+        "extensionFiledOn": "2026-04-10",
+        "extendedDue": "2026-10-15",
+        "filedOn": "2026-06-01",
+        "confirmation": "IRS-7731",
+        "resultKind": "refund",
+        "resultAmount": "1240",
+        "resultTransactionId": refund["id"],
+        "carried": {"agi": "214380", "capitalLossLong": "2100"},
+        "payments": [
+            pay(3, "2025-09-15"),
+            pay(1, "2025-04-15", paidOn="2025-04-14", transactionId=q1["id"]),
+            pay(2, "2025-06-16"),
+        ],
+    }
+    original = make(jane, "Filng", bookId=b["id"], **fields)
+    assert original.status_code == 200, original.text
+    utah = make(jane, "Filng", bookId=b["id"], jurisdiction="state", place="Utah",
+                form="TC-40", dueDate="2026-04-15",
+                payments=[pay(4, "2026-01-15")])  # fmt: skip
+    assert utah.status_code == 200, utah.text
+    d = original.parent()
+    fs = {f["form"]: f for f in d["filings"]}
+    q2 = next(p for p in fs["Form 1040"]["payments"] if p["quarter"] == 2)
+    assert remove(jane, "EstPy", q2).status_code == 200
+    amended = make(jane, "Filng", bookId=b["id"], form="1040-X", amendsId=fs["Form 1040"]["id"])
+    assert amended.status_code == 200, amended.text
+    for f in (fs["Form 1040"], fs["TC-40"]):
+        make(jane, "TxDoc", bookId=b["id"], direction="filed", form=f"Notice for {f['form']}",
+             accountId=bank["id"], filingId=f["id"])  # fmt: skip
+    fs = {f["form"]: f for f in jane.get(f"/ui/api/tax-books/{b['id']}").json()["filings"]}
+    keys = ("jurisdiction", "place", "amendsId", "filingStatus", "preparedBy", "sentBy",
+            "progress", "dueDate", "extensionFiledOn", "extendedDue", "filedOn", "confirmation",
+            "resultKind", "resultAmount", "resultTransactionId")  # fmt: skip
+    assert {k: fs["Form 1040"][k] for k in keys} == {
+        "jurisdiction": "federal",
+        "place": None,
+        "amendsId": None,
+        "filingStatus": "Single",
+        "preparedBy": "Pat Preparer",
+        "sentBy": "paper",
+        "progress": "accepted",
+        "dueDate": "2026-04-15",
+        "extensionFiledOn": "2026-04-10",
+        "extendedDue": "2026-10-15",
+        "filedOn": "2026-06-01",
+        "confirmation": "IRS-7731",
+        "resultKind": "refund",
+        "resultAmount": "1240.00",
+        "resultTransactionId": refund["id"],
+    }
+    assert (fs["TC-40"]["place"], fs["1040-X"]["amendsId"]) == ("Utah", fs["Form 1040"]["id"])
+    none = dict.fromkeys(("agi", "totalTax", "overpaymentApplied", "capitalLossShort",
+                          "capitalLossLong", "basis8606", "charitableCarryover"))  # fmt: skip
+    assert fs["Form 1040"]["carried"] == {**none, "agi": "214380.00", "capitalLossLong": "2100.00"}
+    assert fs["TC-40"]["carried"] == none
+
+    def paid(f):
+        return [
+            (p["quarter"], p["dueDate"], p["amount"], p["paidOn"], p["transactionId"])
+            for p in f["payments"]
+        ]
+
+    assert paid(fs["Form 1040"]) == [
+        (1, "2025-04-15", "1500.00", "2025-04-14", q1["id"]),
+        (3, "2025-09-15", "1500.00", None, None),
+    ]
+    assert paid(fs["TC-40"]) == [(4, "2026-01-15", "1500.00", None, None)]
+    assert paid(fs["1040-X"]) == []
+
+    def docs(f):
+        return [(x["form"], x["accountName"], x["filingId"]) for x in f["documents"]]
+
+    assert docs(fs["Form 1040"]) == [("Notice for Form 1040", "Checking", fs["Form 1040"]["id"])]
+    assert docs(fs["TC-40"]) == [("Notice for TC-40", "Checking", fs["TC-40"]["id"])]
+    assert docs(fs["1040-X"]) == []
+
+
+def test_a_reader_may_add_the_accounts_they_see_that_the_book_neither_counts_nor_leaves_out(
+    server, couple
+):
+    # S8.14.2: a book offers its reader every account they see that it neither counts nor
+    # leaves out, each, like those it counts, with its own row in this book or none. John
+    # added Kid's account, then lost sight of it, so it no longer counts; Jane sees it, and
+    # adding it again changes John's row.
+    jane, john, a_id, b_id = couple
+    make_user(server, "gail")
+    gail = sign_in(server, "gail")
+    new_account(jane, name="Jane's brokerage", type="brokerage")
+    old = new_account(jane, name="Jane's old", type="brokerage")
+    new_account(john, name="John's checking")
+    kid = new_account(gail, name="Kid's custodial", type="brokerage")
+    sam = new_account(gail, name="Sam's custodial", type="brokerage")
+    savings = new_account(gail, name="Gail's savings", type="savings")
+    for a in (kid, sam):
+        share(gail, "account", a["id"], users={a_id: "read", b_id: "read"})
+    share(gail, "account", savings["id"], users={a_id: "read"})
+    b = book(jane, 2026, [a_id, b_id])
+    assert john.post(f"/ui/api/tax-books/{b['id']}/accept").status_code == 200
+    saved(create(jane, "TxBkA", bookId=b["id"], accountId=old["id"], counted=False))
+    saved(create(jane, "TxBkA", bookId=b["id"], accountId=sam["id"], counted=True))
+    saved(create(john, "TxBkA", bookId=b["id"], accountId=kid["id"], counted=True))
+    share(gail, "account", kid["id"], users={b_id: "none"})
+    with server.db.read(unscoped="test: the book's rows") as s:
+        from moolakata.store.entities.taxes import TaxBookAccount
+
+        row = {r.accountId: (r.id, r.version) for r in s.query(TaxBookAccount)}
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+
+    def shown(xs):
+        return [(a["name"], a["rowId"], a["rowVersion"]) for a in xs]
+
+    assert shown(d["accounts"]) == [
+        ("Jane's brokerage", None, 0),
+        ("John's checking", None, 0),
+        ("Sam's custodial", *row[sam["id"]]),
+    ]
+    assert shown(d["leftOut"]) == [("Jane's old", *row[old["id"]])]
+    assert shown(d["addable"]) == [
+        ("Gail's savings", None, 0),
+        ("Kid's custodial", *row[kid["id"]]),
+    ]
+    kid_id, version = row[kid["id"]]
+    again = change(jane, "TxBkA", {"id": kid_id, "version": version}, bookId=b["id"],
+                   accountId=kid["id"], counted=True)  # fmt: skip
+    assert "Kid's custodial" in [a["name"] for a in saved(again)["accounts"]]
+
+
+def test_a_books_carryover_shares_read_back_as_typed(couple):
+    # S8.18: a filer's share of a joint carryover, typed on the book, is the book's.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    saved(change(jane, "TaxBk", d, carryoverShareShort="40.00", carryoverShareLong="150.00"))
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    assert (d["carryoverShareShort"], d["carryoverShareLong"]) == ("40.00", "150.00")
+
+
+def test_last_years_joint_book_is_named_by_both_its_filers(couple):
+    # S8.17: last year's figures say whose book they were: a joint one, both its filers.
+    jane, john, a_id, b_id = couple
+    last = book(jane, 2025, [a_id, b_id])
+    assert john.post(f"/ui/api/tax-books/{last['id']}/accept").status_code == 200
+    r = make(jane, "Filng", bookId=last["id"], form="Form 1040", carried={"agi": "214380"})
+    assert r.status_code == 200, r.text
+    b = book(jane, 2026, [a_id, b_id])
+    assert john.post(f"/ui/api/tax-books/{b['id']}/accept").status_code == 200
+    (ly,) = jane.get(f"/ui/api/tax-books/{b['id']}").json()["lastYear"]
+    # Which filer is named first is not this rule's: the two filers' rows are one save's.
+    assert sorted(ly["filers"].split(" and ")) == ["Jane", "John"]
+
+
+def test_an_account_a_book_of_another_year_changes_is_added_to_this_one_too(couple):
+    # S8.14.2: what a book counts is its own: an account left out of last year's book is
+    # left out of this year's too, as a change of this book's.
+    jane, _, a_id, _ = couple
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    last = book(jane, 2025, [a_id])
+    saved(create(jane, "TxBkA", bookId=last["id"], accountId=brk["id"], counted=False))
+    b = book(jane, 2026, [a_id], fromLastYear=False)
+    d = saved(create(jane, "TxBkA", bookId=b["id"], accountId=brk["id"], counted=False))
+    assert [a["name"] for a in d["leftOut"]] == ["Brokerage"]
+
+
+def test_a_filings_payments_are_by_quarter_however_the_database_returns_them(server, couple):
+    # S8.15: a filing's estimated payments show by quarter. The database promises no order of
+    # its own: SQLite's `reverse_unordered_selects` turns it round, so one of the two reads
+    # gets them in another order unless the filing sorts them.
+    from moolakata.store.entities.taxes import Filing
+    from moolakata.ui.taxes import _filing
+
+    jane, _, a_id, _ = couple
+    b = book(jane, 2025, [a_id])
+    pays = [{"quarter": q, "dueDate": d, "amount": "1500"}
+            for q, d in ((3, "2025-09-15"), (1, "2025-04-15"), (4, "2026-01-15"))]  # fmt: skip
+    r = make(jane, "Filng", bookId=b["id"], form="Form 1040", payments=pays)
+    assert r.status_code == 200, r.text
+    f_id = r.parent()["filings"][0]["id"]
+    quarters = []
+    with server.db.read(unscoped="test: a filing as its book reads it") as s:
+        try:
+            for reverse in ("OFF", "ON"):
+                s.connection().exec_driver_sql(f"PRAGMA reverse_unordered_selects = {reverse}")
+                f = _filing(s, s.get(Filing, f_id), [], T0.date())
+                quarters.append([p.quarter for p in f.payments])
+        finally:
+            s.connection().exec_driver_sql("PRAGMA reverse_unordered_selects = OFF")
+    assert quarters == [[1, 3, 4], [1, 3, 4]]

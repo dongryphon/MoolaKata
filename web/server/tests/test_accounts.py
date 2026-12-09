@@ -1602,11 +1602,37 @@ def test_a_typed_reinvestment_is_its_dividend_and_the_buy_and_its_cash_nets_to_n
     assert _lots_made(server, t["id"]) == [("2026-09-04", Decimal(1), Decimal(50), False, False)]
 
 
-def test_a_typed_reinvestment_untyped_is_an_untyped_dividend_and_a_money_markets_is_interest(
-    server,
-):
+def test_a_typed_reinvestment_untyped_is_an_untyped_dividend_and_a_sweeps_is_interest(server):
     """S2.5: the dividend keeps the type chosen, none when none is; interest reinvested, a
-    money market's, is interest."""
+    sweep's, is interest."""
+    from moolakata import ids
+    from moolakata.store.entities.accounts import Instrument
+
+    c, a = _reinvesting(server)
+    with server.db.tx(unscoped="test") as s:
+        sweep = Instrument(id=ids.new_id("Instr"), symbol="SWEEP", instrumentClass="cash")
+        s.add(sweep)
+    add(c, a, "-20.00", "2026-09-04", kind="reinvest", symbol="SCHD", quantity="1", price="20",
+        fees="0")  # fmt: skip
+    add(c, a, "-12.40", "2026-09-30", kind="reinvest", instrumentId=sweep.id, quantity="12.4",
+        price="1", fees="0", dividendType="qualified")  # fmt: skip
+    got = [r[1:5] for r in _rows(c, a) if r[1] != "deposit"]
+    assert got == [
+        ("dividend", "20.00", "SCHD", None),
+        ("reinvest", "-20.00", "SCHD", None),
+        ("interest", "12.40", "SWEEP", None),
+        ("reinvest", "-12.40", "SWEEP", "qualified"),
+    ]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="walk: a money market fund's reinvested income is an ordinary dividend, not"
+    " interest (#842)",
+)
+def test_a_money_market_funds_reinvested_income_is_an_ordinary_dividend(server):
+    """S2.5 (#842 item 2): a money market fund's reinvested income is a dividend, an ordinary
+    one; only a bank money market account's or a sweep's is interest."""
     from moolakata import ids
     from moolakata.store.entities.accounts import Instrument
 
@@ -1614,16 +1640,12 @@ def test_a_typed_reinvestment_untyped_is_an_untyped_dividend_and_a_money_markets
     with server.db.tx(unscoped="test") as s:
         mm = Instrument(id=ids.new_id("Instr"), symbol="SWVXX", instrumentClass="money-market")
         s.add(mm)
-    add(c, a, "-20.00", "2026-09-04", kind="reinvest", symbol="SCHD", quantity="1", price="20",
-        fees="0")  # fmt: skip
     add(c, a, "-12.40", "2026-09-30", kind="reinvest", instrumentId=mm.id, quantity="12.4",
-        price="1", fees="0", dividendType="qualified")  # fmt: skip
+        price="1", fees="0", dividendType="ordinary")  # fmt: skip
     got = [r[1:5] for r in _rows(c, a) if r[1] != "deposit"]
     assert got == [
-        ("dividend", "20.00", "SCHD", None),
-        ("reinvest", "-20.00", "SCHD", None),
-        ("interest", "12.40", "SWVXX", None),
-        ("reinvest", "-12.40", "SWVXX", "qualified"),
+        ("dividend", "12.40", "SWVXX", "ordinary"),
+        ("reinvest", "-12.40", "SWVXX", "ordinary"),
     ]
 
 
