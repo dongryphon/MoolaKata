@@ -362,3 +362,40 @@ Proof: `dongryphon/MoolaKata:48286398126`, killed 9 (about 25 minutes). Every on
 Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b12-trial`, deleted after). The unchanged copy passed and a broken copy failed first. All 9 were killed.
+
+## Batch 13
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale. `_filing_values` is a filing's save, not an every-test function (notes 28, 38), so all 86 changes went in the proof.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_a_filings_refusals_name_their_field_code_and_words`, through the save. It covers:
+  - one state return with a blank place, form, progress, filing status, sent-by, result and an 8606 basis for someone not a filer, refused at all seven fields at once;
+  - filed and accepted returns with no filing day;
+  - an amendment of a deleted filing, of another book's filing and of one never made;
+  - a result paid by a deleted transaction and by one never made.
+
+  Each refusal is checked by its field, code and words.
+- `test_a_filings_last_choices_and_blank_words_save_as_given`: `rejected`, `paper` and `none` are kept. The preparer and confirmation are trimmed, and blank or left out they are none.
+- The bug's `test_a_place_sent_with_a_federal_return_is_refused_at_it`, `xfail(strict=True, reason="mutation bug (#755): …")`.
+
+No stubs.
+
+Counts (86): killed 80, standing 0, queued 3, bug 3, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__filing_values__mutmut_220`, `_221` (line 858, the Problem's own code or words `None`): remove: refuse_all(e) in place of the raise (notes 39). The save's `attempt` reads only the refusals' fields when there are any.
+- `moolakata.ui.taxes.x__filing_values__mutmut_288` (line 870, `body.place or ""` → `or "XXXX"`): remove: the `or ""` fallback is never used. A state or local return with no place is refused at `place` earlier (line 827), and a federal one never reads it.
+
+Bug:
+
+- `moolakata.ui.taxes.x__filing_values__mutmut_285`, `_290`, `_291` (line 870, the place kept for a federal return too): bug: a place sent with a federal return is taken and dropped, not refused at `place` (R3.11, #755; notes 13c). The test is `test_taxbooks.py::test_a_place_sent_with_a_federal_return_is_refused_at_it`, xfail. Once the save refuses it, these three are killed (a kept place would reach the read).
+
+Killed: the refusals' fields and words `_12`, `_20` to `_22`, `_25`, `_27`, `_31` to `_37`, `_50` to `_62`, `_66` to `_79`, `_87` to `_100`, `_110` to `_123`, `_134` to `_145`, `_192` to `_202`. The kept choices `_47`, `_48` (rejected), `_84`, `_85` (paper), `_107`, `_108` (none). Accepted with no filing day `_128`, `_129`. An amendment of a live filing of this book only `_235`, `_239` to `_252`. The result's transaction `_260` to `_273`. The trimmed words and none for blank `_305`, `_307`, `_311`, `_328`, `_330`. (Each range takes only its survivors.)
+
+Proof: `dongryphon/MoolaKata:48292797246`, killed 80, survived 6 (about 35 minutes). Every one counted killed shows killed; the 6 that survived are the 3 queued and the 3 bugs above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b13-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 80 counted killed were killed.
+- The xfail asserts only that the refusal is at `place`. #755 names no code or words for the refusal.
