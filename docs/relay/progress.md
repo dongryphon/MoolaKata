@@ -273,3 +273,15 @@ Proof: dongryphon/MoolaKata:48271434206, killed 22, survived 11 (the 11 queued a
 Doubts:
 1. The first trial ran an unchanged copy that failed: two entries added at the fixed clock's one instant are listed in id order, which is random between them. Two tests now sort what they compare; the trial was run again from scratch.
 2. 191 and 198 can't be tested apart from their callers (the guard is inside `rows`), so note 22's hand-made row doesn't reach them; I queued them `equivalent:`. If the owner prefers, they could be `remove:` (the guards restate `_change`'s own `base is None`).
+
+## Batch 27
+
+Files: `web/server/tests/test_watchlist.py`. One test added, `test_only_its_adders_live_entry_is_theirs_to_remove_even_read_as_the_server` (calls `_editable` with an unscoped session on entries made through the save: Jane's own live one is hers; the admin's and her own removed one are each a 404 with its code and words). `test_a_watchlist_is_its_users_alone` now pins the 404's code and words through the save (with the helper `not_found`), for another user's entry and for one never made. `test_an_entry_is_never_changed` now pins the refusal's field (none), code and words. `watchlist.py` is the same at 849031dd and MojoKata main 45edfe7c (note 25: nothing stale). Nothing is stubbed.
+
+`x__editable__mutmut_6` (`or` to `and`) is the standing access-check kind tested unscoped: the per-user view already gives a scoped session only its user's live entries, so the change shows only there, and is killed.
+
+Counts: killed 13, standing 0, queued 0, bug 0, still left 0 (13).
+
+Proof: dongryphon/MoolaKata:48278316973, killed 13. A scratch-copy trial beforehand killed all 13 (the unchanged copy passes, a deliberately broken one fails).
+
+Doubts: none.
