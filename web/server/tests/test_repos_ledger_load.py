@@ -4,6 +4,8 @@ is the ledger it had when it was deleted (schema.md §6.2), its lots its own and
 import datetime as dt
 from decimal import Decimal as D
 
+from test_repos_ledger_replay import _wash_bought_before_the_sale
+
 from moolakata import ids
 from moolakata.store.entities.accounts import Account, Lot, Transaction
 from moolakata.store.repos import ledger
@@ -41,3 +43,14 @@ def test_a_deleted_accounts_ledger_reads_only_its_own_live_lots(unscoped):
     got = ledger.load(s, a)
     assert [x.id for x in got.transactions] == [into.id]
     assert [x.id for x in got.lots] == [kept.id]
+
+
+def test_a_raw_ledger_leaves_the_wash_sales_out(unscoped):
+    """S3.8 (store/repos/ledger.py `load`): a raw ledger is the one wash sales are worked out
+    from, so it has none, and its replacement keeps the basis it was bought at; the ledger as
+    read has the sale's."""
+    s, uid = unscoped
+    a, sale = _wash_bought_before_the_sale(s, uid)
+    assert [w.saleId for w in ledger.load(s, a).washes] == [sale.id]
+    assert ledger.load(s, a, raw=True).washes == []
+    assert [x.basis for x in ledger.load(s, a, raw=True).replay().open] == [D(900)]
