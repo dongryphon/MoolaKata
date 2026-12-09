@@ -1,7 +1,8 @@
 import re
 
+import pytest
 from conftest import make_user, sign_in
-from edits import change, create, make, remove, saved, tag
+from edits import change, create, make, new_id, remove, saved, share_prefix, tag
 from edits import share as shared
 from test_accounts import add, new_account
 
@@ -79,6 +80,7 @@ def test_removing_a_share_ends_access_and_drops_their_tags(server):
 
 
 def test_inactive_users_cant_be_added(server, admin_client):
+    """S10.4, R3.14: an inactive user is refused at the user chosen, by name."""
     u, c = setup(server)
     a = new_account(c["jane"])
     row = next(
@@ -86,7 +88,7 @@ def test_inactive_users_cant_be_added(server, admin_client):
     )
     saved(change(admin_client, "User", row, active=False))
     r = shared(c["jane"], "account", a["id"], users={u["bart"].id: "read"})
-    assert r.status_code == 422 and r.json()["errors"][0]["code"] == "user-inactive"
+    _refused(r, 422, "userId", "user-inactive", "Bart is not active and can't be added.")
 
 
 def test_count_in_my_totals_and_all_my_accounts(server):
@@ -400,7 +402,7 @@ def test_the_share_dialog_lists_the_active_people_and_groups_by_name_each_with_i
     unnamed, un = _link_with(server, None, None, "Una")
     a = new_account(admin_client)
     john = saved(create(admin_client, "AcShr", targetId=a["id"], userId=u["john"].id,
-                        allow="read", includeReceipts=True))  # fmt: skip
+                        allow="read"))  # fmt: skip
     empty = saved(create(admin_client, "AcShr", targetId=a["id"], groupId=alpha["id"],
                          allow="write"))  # fmt: skip
     zed_share = saved(create(admin_client, "AcShr", targetId=a["id"], groupId=zed["id"],
@@ -423,12 +425,12 @@ def test_the_share_dialog_lists_the_active_people_and_groups_by_name_each_with_i
             via=via,
             shareId=john["id"],
             version=john["version"],
-            includeReceipts=True,
         ),
     ]
-    groups = [(g["name"], g["allow"], g["members"], g["shareId"]) for g in v["groups"]]
+    # The built-in Admins group isn't offered (#840): its own test pins that.
+    groups = [(g["name"], g["allow"], g["members"], g["shareId"]) for g in v["groups"]
+              if g["name"] != "Admins"]  # fmt: skip
     assert groups == [
-        ("Admins", "none", 1, None),
         ("Alpha", "write", 0, empty["id"]),
         ("Zed", "read", 1, zed_share["id"]),
     ]
@@ -449,3 +451,106 @@ def test_share_these_accounts_too_gives_a_group_what_each_member_cant_see():
     got = _share_too({"john": ["a", "b"], "bart": ["b", "c"]}, ["empty", "hh"], ["bart"],
                      {"hh": ["john", "bart"]})  # fmt: skip
     assert [(x.groupId, x.userId, x.accountIds) for x in got] == [("hh", None, ["a", "b", "c"])]
+
+
+@pytest.mark.xfail(strict=True, reason="walk: the built-in Admins group isn't offered (#840)")
+def test_the_share_dialog_offers_no_admins_group(server):
+    """S10.4: the built-in Admins group is not among the groups the Share dialog offers."""
+    _, c = setup(server)
+    a = new_account(c["jane"])
+    v = c["jane"].get(f"/ui/api/shares/account/{a['id']}").json()
+    assert "Admins" not in [g["name"] for g in v["groups"]]
+
+
+@pytest.mark.xfail(
+    strict=True, reason="walk: Include receipts only on a linked server's person (#755)"
+)
+def test_include_receipts_on_a_share_to_a_local_user_or_a_group_is_refused_at_it(
+    server, admin_client
+):
+    """S11.5.1, R3.11 (GH #755): Include receipts is a linked server's person's, so a grant to
+    a local user or a group sending it is refused at `includeReceipts`, made or changed."""
+    u, c = setup(server)
+    g = make(admin_client, "Group", name="Household", memberIds=[u["john"].id]).json()
+    a = new_account(c["jane"])
+    grant = {"targetId": a["id"], "allow": "read", "includeReceipts": True}
+
+    def refused(r):
+        assert r.status_code == 422, r.text
+        assert [e["field"] for e in r.json()["errors"]] == ["includeReceipts"]
+
+    refused(create(c["jane"], "AcShr", **grant, userId=u["john"].id))
+    refused(create(c["jane"], "AcShr", **grant, groupId=g["id"]))
+    first = saved(create(c["jane"], "AcShr", targetId=a["id"], allow="read", userId=u["bart"].id))
+    refused(change(c["jane"], "AcShr", first, includeReceipts=True))
+
+
+def _share_op(kind, target, **grantee):
+    """One grant at Read, as a create op of the save."""
+    entity = share_prefix(kind)
+    return {"op": "create", "entity": entity, "id": new_id(entity),
+            "fields": {"targetId": target, "allow": "read", **grantee}}  # fmt: skip
+
+
+def test_a_shares_kind_is_told_once_the_save_commits_to_each_user_it_reaches(
+    server, admin_client, monkeypatch
+):
+    """S12.6: once a save of shares has committed, the live stream tells the users each kind's
+    shares reach, once per kind: a user given one, and the members a group given one has now,
+    not one who left it nor another group's; two kinds in one save each tell their own."""
+    u, c = setup(server)
+    cy, dee = make_user(server, "cy"), make_user(server, "dee")
+    hh = make(admin_client, "Group", name="Household", memberIds=[u["bart"].id, cy.id]).json()
+    saved(change(admin_client, "Group", hh, memberIds={"add": [], "remove": [cy.id]}))
+    make(admin_client, "Group", name="Other", memberIds=[dee.id])
+    checking = new_account(c["jane"])
+    savings = new_account(c["jane"], name="Savings", type="savings", mask="0002")
+    p = make(c["jane"], "Portf", name="Family", accountIds=[savings["id"]]).json()
+    told = []
+
+    def publish(kind, data=None, users=None, **_):
+        told.append((kind, data, None if users is None else set(users)))
+
+    monkeypatch.setattr(server.events, "publish", publish)
+
+    def save(*ops):
+        told.clear()
+        r = c["jane"].post("/ui/api/save", json={"ops": list(ops)})
+        assert r.status_code == 200, r.text
+        return [t for t in told if t[0] != "saved"]  # the save's own event aside
+
+    assert save(
+        _share_op("account", checking["id"], userId=u["john"].id),
+        _share_op("account", checking["id"], groupId=hh["id"]),
+    ) == [("share", {"kind": "account"}, {u["john"].id, u["bart"].id})]
+    assert save(
+        _share_op("account", savings["id"], userId=dee.id),
+        _share_op("portfolio", p["id"], groupId=hh["id"]),
+    ) == [
+        ("share", {"kind": "account"}, {dee.id}),
+        ("share", {"kind": "portfolio"}, {u["bart"].id}),
+    ]
+
+
+def test_a_share_with_a_group_is_in_activity_naming_the_group(server, admin_client):
+    """S10.8: a share given to a group says, in Activity, which group it was given to."""
+    u, c = setup(server)
+    g = make(admin_client, "Group", name="Household", memberIds=[u["john"].id]).json()
+    a = new_account(c["jane"], name="Joint checking")
+    share(c["jane"], "account", a["id"], groups={g["id"]: "read"})
+    texts = [x["text"] for x in c["jane"].get("/ui/api/activity").json()["items"]]
+    assert "Jane shared Joint checking with Household (read)" in texts
+
+
+def test_a_share_someone_else_gave_stays_in_the_owners_activity_once_the_item_is_deleted(
+    server, admin_client
+):
+    """S10.8: a share is the item's owner's concern though an admin gave it, and a deleted
+    item's entries stay for its owner: Jane deletes Ruth, whom an admin shared with John."""
+    u, c = setup(server)
+    ruth = make(c["jane"], "Persn", name="Ruth Doe", sex="female", birthYear=1950).json()
+    share(admin_client, "person", ruth["id"], users={u["john"].id: "read"})
+    ruth = c["jane"].get(f"/ui/api/persons/{ruth['id']}").json()
+    saved(remove(c["jane"], "Persn", ruth))
+    texts = [x["text"] for x in c["jane"].get("/ui/api/activity").json()["items"]]
+    assert "Ada Admin shared something with John (read)" in texts
