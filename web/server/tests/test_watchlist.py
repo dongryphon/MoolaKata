@@ -13,6 +13,7 @@ from edits import change, create, remove, saved
 from sqlalchemy import select
 
 from moolakata import clock, ids
+from moolakata.errors import Problem
 from moolakata.prices import refresh as pricing
 from moolakata.store.entities.accounts import Instrument
 from moolakata.store.entities.prices import Price, PriceSource, Quote, WatchedInstrument
@@ -161,8 +162,16 @@ def test_an_entry_is_never_changed(admin_client):
     entry = saved(add(admin_client, "AAPL"))
     r = change(admin_client, "Watch", entry, symbol="MSFT")
     assert r.status_code == 422, r.text
-    assert "remove it and add another" in r.text
+    assert [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]] == [
+        (None, "watch-fixed", "An entry isn't changed: remove it and add another.")
+    ]
     assert [x["symbol"] for x in items(admin_client)] == ["AAPL"]
+
+
+def not_found(r) -> None:
+    """The save answered that the entry isn't there to change (S13.8.11)."""
+    assert r.status_code == 404, r.text
+    assert [(e["code"], e["message"]) for e in r.json()["errors"]] == [("not-found", "Not found")]
 
 
 def test_a_watchlist_is_its_users_alone(admin_client, server):
@@ -170,10 +179,35 @@ def test_a_watchlist_is_its_users_alone(admin_client, server):
     jane = sign_in(server, "jane")
     entry = saved(add(admin_client, "AAPL"))
     assert items(jane) == []
-    assert remove(jane, "Watch", entry).status_code == 404
+    not_found(remove(jane, "Watch", entry))
+    not_found(remove(admin_client, "Watch", {**entry, "id": ids.new_id("Watch")}))  # never made
     saved(add(jane, "AAPL"))  # her own, beside the admin's
     assert [x["symbol"] for x in items(jane)] == ["AAPL"]
     assert len(items(admin_client)) == 1
+
+
+def test_only_its_adders_live_entry_is_theirs_to_remove_even_read_as_the_server(
+    admin_client, server
+):
+    """S12.2.12: another user's entry, or one already removed, isn't there to remove, also in a
+    session that isn't scoped to the one removing (schema.md §7.6)."""
+    from moolakata.store.entities.users import User
+    from moolakata.ui import save, watchlist
+    from moolakata.ui.deps import Caller
+
+    jane = make_user(server, "jane")
+    his = saved(add(admin_client, "AAPL"))
+    mine = saved(add(sign_in(server, "jane"), "MSFT"))
+    gone = saved(add(sign_in(server, "jane"), "IBM"))
+    assert remove(sign_in(server, "jane"), "Watch", gone).status_code == 200
+    with server.db.tx(unscoped="test") as s:
+        ctx = save.Ctx(s, Caller(s.get(User, jane.id), s, False), None, frozenset())
+        assert watchlist._editable(ctx, mine["id"]).id == mine["id"]
+        for other in (his, gone):
+            with pytest.raises(Problem) as refused:
+                watchlist._editable(ctx, other["id"])
+            assert (refused.value.status, refused.value.code, refused.value.detail) == (
+                404, "not-found", "Not found")  # fmt: skip
 
 
 def test_adding_asks_the_refresh_and_the_quotes_for_it(admin_client, server, monkeypatch):
