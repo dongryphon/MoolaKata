@@ -616,3 +616,25 @@ Proof: none (notes 20: nothing counted killed; the changes run only at import, s
 
 Doubts for the coordinator:
 1. Notes 36: none of the walk issues (#838–#842, #755) changes what this lane's earlier tests state (access views, `db` commands), so nothing restated.
+
+## Batch 37
+
+`moolakata/store/repos/ledger.py` `_load` (3), `_carried_in` (6), `class_by_symbol` (1), `instrument` (6) and `keep_anchor` (5), from the fresh runs at 242f5840 (pguerrant 47450032123 + 48238275503); the module's code is the same on the branch (`git diff 242f5840 HEAD` touches only `tables/accounts.py`'s batch-36 mark in `src/`).
+
+Files (new, one per function, notes 42): `web/server/tests/test_repos_ledger_load.py` (a deleted account's ledger reads only its own live lots: a lot deleted on its own and a hand-made lot of another account naming its transaction stay out), `test_repos_ledger_carried_in.py` (a pair of two instruments carries nothing though the shares out are held; of two source accounts the deleted one carries nothing and the other still does, each deleted in turn so the deleted one is read first in one of the two, whatever the row order; a raw ledger carries its pairs' lots raw, the stored wash sale made by `washes.recompute`), `test_repos_ledger_class_by_symbol.py` (None, "" and blanks are `other`), `test_repos_ledger_instrument.py` (a CUSIP finds its instrument under another symbol or none, making no other; a deleted one is not found, a new one is made under the file's symbol), `test_repos_ledger_keep_anchor.py` (the anchor carries its import and maker, notes 13a; a deleted one of the same day and source is not found again). No stubs; records built by hand in the `unscoped` session, wash sales by the real `washes.recompute`. Each test file runs in under 0.2 s a test after the server's setup.
+
+Counts (21): killed 17, standing 0, queued 4, bug 0, still left 0.
+
+Killed (17): `_load` 29, 30; `_carried_in` 27, 42, 46; `class_by_symbol` 4 (differs for no symbol, not for placeholder-equal data, so not notes 13b); `instrument` 2, 4, 5, 7, 8, 10; `keep_anchor` 10, 23, 24, 30, 31.
+
+Queued (4):
+- `x__load__mutmut_117`: equivalent: `averaged` is read only at a sale or transfer out of the ledger's own transactions (`lots._transaction`, also through `holdingcheck.held_on`), whose instruments are all in `held`; funds and coins not held are never asked about.
+- `x__carried_in__mutmut_16`: equivalent: a deleted transfer out is not in its account's loaded transactions, so never in that ledger's `moved`; `o.id in moved` drops it whatever the filter.
+- `x__carried_in__mutmut_17`: equivalent: `moved` is keyed only by transfers out (`_consume` with `realize=False` is reached only for `transfer-out`), so a partner of any other kind carries nothing either way.
+- `x__carried_in__mutmut_53`: mark: the chain depth (`depth > 4`, a step of 1) is a limit chosen in code against cycles; no requirement names how many accounts deep (notes 14).
+
+Proof: `dongryphon/MoolaKata:48340628785`: killed 17, survived 4 (the four queued). A scratch-copy trial (unchanged copy passes, a broken copy fails) showed the same.
+
+Doubts for the coordinator:
+1. `_carried_in` 46 (raw passed down): killed by a direct test of the docstring's rule (a raw ledger leaves wash sales out, of the lots it carries in too). Through the one raw caller, `washes._recompute`, it matters only for a pair from an account outside the household (a shared account of another owner, paired by hand through `_transfer_with` with write access): that source's stored wash sales are final, not being worked out, so leaving them out of the carried basis may understate it. Owner's call whether raw should stop at the household's edge; if so, the test's rule changes.
+2. `_load` 29 is a second guard (a lot's account is its transaction's), killed by a hand-made row per notes 22; no `remove:` line.
