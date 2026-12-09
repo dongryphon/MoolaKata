@@ -1434,3 +1434,103 @@ def test_a_dependent_taken_off_or_never_made_is_not_found_and_a_reader_never_cha
         missing = (None, "not-found", "Not found", record["id"])
         assert refusal(change(jane, "TxDep", record, bookId=b["id"], personId=gran), 404) == missing
         assert refusal(remove(jane, "TxDep", record), 404) == missing
+
+
+def test_a_filings_refusals_name_their_field_code_and_words(couple):
+    # S8.15, R3.7: a filing's place (a state's or locality's), form, progress, filing status,
+    # how it was sent, result and its filer's 8606 basis are each refused at their field, all
+    # at once; a filed or accepted return needs its filing day; it amends a live filing of
+    # its own book only, and its result's payment is a live transaction.
+    jane, _, a_id, b_id = couple
+    bank = new_account(jane, name="Checking")
+    b = book(jane, 2026, [a_id])
+    other = book(jane, 2025, [a_id])
+    due = {"dueDate": "2027-04-15"}
+
+    def refused(**kw):
+        r = make(jane, "Filng", bookId=b["id"], **kw)
+        assert r.status_code == 422, r.text
+        return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+    assert refused(
+        jurisdiction="state",
+        place="  ",
+        form=" ",
+        progress="lost",
+        filingStatus="Married",
+        sentBy="fax",
+        resultKind="maybe",
+        carried={"basis8606": {b_id: "10"}},
+        **due,
+    ) == [
+        ("place", "place-missing", "Which state or locality."),
+        ("form", "form-missing", "The form: Form 1040, IT-201…"),
+        ("progress", "progress-invalid", "Where it is."),
+        ("filingStatus", "status-invalid", "One of the filing statuses."),
+        ("sentBy", "sent-invalid", "E-file or paper."),
+        ("resultKind", "result-invalid", "A refund, an amount owed, nothing."),
+        ("carried.basis8606", "filer-unknown", "One of the book's filers."),
+    ]
+    for progress in ("filed", "accepted"):
+        assert refused(progress=progress) == [
+            ("filedOn", "filed-on-missing", "The day it was filed.")
+        ]
+
+    gone = make(jane, "Filng", bookId=b["id"]).json()
+    assert remove(jane, "Filng", gone).status_code == 200
+    elsewhere = make(jane, "Filng", bookId=other["id"]).json()
+    for amends in (gone["id"], elsewhere["id"], new_id("Filng")):
+        assert refused(form="1040-X", amendsId=amends) == [
+            ("amendsId", "filing-unknown", "One of this book's filings.")
+        ]
+
+    paid = add(jane, bank["id"], "1240.00", "2027-05-20", payee="IRS TREAS 310")
+    assert remove(jane, "Txn", paid).status_code == 200
+    for txn in (paid["id"], new_id("Txn")):
+        assert refused(resultKind="refund", resultTransactionId=txn) == [
+            ("resultTransactionId", "not-found", "No such transaction.")
+        ]
+
+
+def test_a_filings_last_choices_and_blank_words_save_as_given(couple):
+    # S8.15: a rejected return, one sent on paper and a result of nothing are kept as chosen;
+    # who prepared it and its confirmation are kept trimmed, and blank or left out are none.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    keys = ("progress", "sentBy", "resultKind", "preparedBy", "confirmation")
+    made = make(
+        jane,
+        "Filng",
+        bookId=b["id"],
+        progress="rejected",
+        sentBy="paper",
+        resultKind="none",
+        preparedBy="  Pat Preparer ",
+        confirmation=" IRS-7731  ",
+    )
+    assert made.status_code == 200, made.text
+    blank = make(jane, "Filng", bookId=b["id"], form="Form 1040-SR", preparedBy="  ",
+                 confirmation=" ")  # fmt: skip
+    assert blank.status_code == 200, blank.text
+    unsaid = make(jane, "Filng", bookId=b["id"], form="Form 1040-NR")
+    assert unsaid.status_code == 200, unsaid.text
+    fs = {f["form"]: f for f in jane.get(f"/ui/api/tax-books/{b['id']}").json()["filings"]}
+    assert [
+        tuple(fs[form][k] for k in keys) for form in ("Form 1040", "Form 1040-SR", "Form 1040-NR")
+    ] == [
+        ("rejected", "paper", "none", "Pat Preparer", "IRS-7731"),
+        ("not started", None, None, None, None),
+        ("not started", None, None, None, None),
+    ]
+
+
+@pytest.mark.xfail(strict=True, reason="mutation bug (#755): a place sent with a federal return "
+                   "is taken and dropped, not refused (R3.11)")  # fmt: skip
+def test_a_place_sent_with_a_federal_return_is_refused_at_it(couple):
+    # R3.11 (GH #755): a save sending a field its kind doesn't have is refused at that field; a
+    # federal return has no state or locality (S8.15).
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    r = make(jane, "Filng", bookId=b["id"], place="Utah")
+    assert r.status_code == 422, r.text
+    assert [e["field"] for e in r.json()["errors"]] == ["place"]
