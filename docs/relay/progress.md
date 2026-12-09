@@ -221,7 +221,7 @@ Queued:
 
 Also queued, though killed (notes item 3):
 
-- `moolakata.ui.taxes.x__from_last_year__mutmut_49` (line 249, `left +=` → `left =`): shape: two of last year's books come only with a joint book, whose copy waits for the second filer, and `accept` drops the names `_from_last_year` returns. Only a single filer's book shows them (the Create toast), and it has one book to copy. Killed by the direct test. Keep it as the function's statement, or see the doubts.
+- `moolakata.ui.taxes.x__from_last_year__mutmut_49` (line 249, `left +=` → `left =`): shape: two of last year's books come only with a joint book, whose copy waits for the second filer, and `accept` drops the names `_from_last_year` returns. Only a single filer's book shows them (the Create toast), and it has one book to copy. Killed by the direct test. Keep it as the function's statement, or see the doubts. This `shape:` line goes once #842 item 3 lands: the accept's answer for a joint book then names the dependents left out (batch 17's xfail), and `_49` is killed through the route.
 
 Killed: `x__one_a_year__mutmut_5`, `_9` (the direct `but` test); `_16`, `_18`, `_19`, `_22`, `_24` (the other filer's first name); `_20`, `_21`, `_23`, `_27`, `_28`, `_29`, `_34`, `_35` (batch 6's single-filer refusal: field, code and words); `x__from_last_year__mutmut_30`, `_31`, `_36`, `x__dependent__mutmut_4`, `x__acct__mutmut_10`, `_11`, `_36` (the joint copy); `x__from_last_year__mutmut_48`, `_54` (one moment); `_49` (the direct names test).
 
@@ -570,3 +570,52 @@ Doubts:
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b17-copy`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 35 counted killed were killed.
 - A write helper's refused removal of a book reads "This tax book is shared with you to read.", which is odd words for someone who writes to it. I pinned them as the user sees them. A refusal naming what's missing ("Only a filer takes a book off.") may be wanted. If so, the test's words change with it.
 - `_doc_update`'s `had` skip matters only for a file its saver can't attach, and no saved state makes one: ReceiptAccess gives the file's write to whoever may change the document, local users only. Counted killed under notes 22, through a hand-made deleted receipt. It could equally be read as `remove:` (the check is unreachable), or as there for linked users if they ever save here.
+
+## Batch 18
+
+Coordinator's rulings on batch 17: doubt 1 is #868; `test_a_book_shared_to_read_is_never_changed_nor_one_to_write_taken_off` now has "(#868)" in a comment beside the words it pins. Batch 7's `x__from_last_year__mutmut_49` entry now says its `shape:` line goes once #842 item 3 lands. Note 40's xfail was already in batch 17.
+
+Notes 25: `ui/taxpanels.py` is the same at 849031dd and MojoKata main (8cce9cdc), so nothing is stale. No function of the batch is an every-test one (notes 28, 38, 41), so all 35 went in the proof.
+
+Files:
+- `web/server/tests/test_taxpanels_savings.py`: direct tests of `_build` on rows written straight to the database (the file's way), through helper `_panels`. Added:
+  - `test_the_panels_interest_total_is_its_payers_sum`.
+  - `test_a_limit_met_exactly_is_not_passed_and_names_no_other_account`: a joint book. Ann put in exactly the 4,500 Roth IRA amount the MAGI allows her; Bob put in exactly his 7,500 IRA limit. Neither is over, and neither names an account it is held across.
+  - `test_the_panels_carry_each_filers_8606_basis_and_a_conversions_taxed_part_or_its_wait`: Ann's basis carried from her 2025 return, so her conversion is taxed but for its share (750.00). Bob has none carried, so his waits, saying for what.
+  - `test_the_panels_name_each_dependents_relation_and_age`: a son of 12, and a relative with no relation or birth year.
+  - `test_the_panels_list_each_estimated_payment_by_where_quarter_and_amount`.
+  - `test_the_giving_panel_sets_apart_what_isnt_deductible_and_counts_acknowledgements_missing`: a QCD apart; four gifts deductible, totalled; 2 acknowledgements missing (two unmarked of $250 or more, one marked, one under $250).
+  - `test_the_panels_carry_a_529s_state_deduction`.
+  - `test_the_panels_name_what_secures_a_loan_and_its_points_purpose`: a real `Loan` row with its purchase points and the home it names.
+- `web/server/tests/test_taxpanels.py`, through the routes. Added:
+  - `test_schedule_ds_boxes_total_each_column_of_their_rows`: boxes A (a washed loss) and D, each with its four totals.
+  - `test_each_export_downloads_as_a_file_named_for_its_year`: the CSV, TXF and PDF, each with its content type and `attachment; filename=…`.
+- `web/server/tests/test_taxbooks.py`: the #868 comment only.
+
+No stubs: every figure comes from real rows.
+
+Counts (35): killed 30, standing 0, queued 5, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxpanels.x__build__mutmut_174` (line 335) and `moolakata.ui.taxpanels.x__build__mutmut_285` (line 394), each a sum's `Decimal(0)` start dropped: equivalent: an empty sum's int 0 goes through `Money`'s validator (`money.parse`), which makes it `Decimal('0')`, the same as `Decimal(0)`. With any amount the sum is a Decimal either way.
+- `moolakata.ui.taxpanels.x__download__mutmut_2` (line 457, a str body left unencoded): equivalent: Starlette's `Response.render` encodes a str with its charset, utf-8, as `.encode()` does. The content type's charset is set from the media type, whatever the body's type.
+- `moolakata.ui.taxpanels.x__download__mutmut_11`, `_12` (line 461, the header's name in lower or upper case): equivalent: Starlette lowercases every header name (`init_headers`), and HTTP header names are case-insensitive.
+
+Killed:
+- `x__build__mutmut_145` to `_147` (box totals).
+- `_176` (interest total), `_287` (deductible total).
+- `_224`, `_229`, `_232` (a limit met exactly; no other account named).
+- `_238` (basis carried), `x__movement__mutmut_5`, `_6` (taxed part, wait).
+- `_248`, `_249` (relation, age).
+- `_263` to `_268` (estimated payments).
+- `_280`, `_281`, `_289` to `_291` (set apart, acknowledgements missing).
+- `_296` (state deduction), `_326`, `_328` (secured by, points purpose).
+- `x__download__mutmut_6`, `_9`, `_10` (the file's disposition).
+
+Proof: `dongryphon/MoolaKata:48340809830`, killed 30, survived 5 (about 50 minutes). Every one counted killed shows killed; the 5 that survived are the 5 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b18-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 30 counted killed were killed.
+- The export file names (`form-8949-2026.csv`, `moolakata-2026.txf`, `tax-summary-2026.pdf`) are pinned as the code names them. S8.2 names the exports, not their files. A user sees the names when saving, so I read them as behaviour.
