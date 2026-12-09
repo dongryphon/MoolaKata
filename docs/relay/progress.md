@@ -684,3 +684,24 @@ Doubts for the coordinator:
 1. `x__apply_import__mutmut_39`: killed by pinning that the class the file gives decides (a security the file calls an equity stays one, no contract, though its ticker reads as an OCC one). Both readers class an OCC ticker an option themselves (`csvfile`, `ofx` through `occ_symbol`), so this is close to a shape no reader makes; if the owner would rather any OCC ticker became a contract, the test goes and 39 becomes `shape:`.
 2. `test_only_a_csv_s_unclassed_security_is_classed_by_its_symbol` pins that an OFX file's "other" stays "other" even with a fund-shaped symbol (FXAIX): the code's comment says only a CSV's shape is read. Owner's call if OFX's OTHERINFO should be guessed too (the test would change, and 60 and 64 with it).
 3. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
+
+## Batch 40
+
+`moolakata/store/repos/ledger.py` `loan_start` (1), `_before_start` (2), `left_out` (4), `left_shown` (4), `_left_key` (1), `left_out_of` (2) and `_keeping` (3), from the fresh runs at 242f5840 (pguerrant 47450032123, job store.n-3, and 48238275503, jobs store.n-3.r1-1..7); the module's code is the same on the branch (`git diff 242f5840 HEAD` empty for `repos/ledger.py`).
+
+Files (new, one per function, notes 42; each imports `_account`, `_apply` and `DAY` from batch 39's `test_repos_ledger_apply_import.py`, and `_terms` from the first): `web/server/tests/test_repos_ledger_loan_start.py` (a checking account carrying a loan's terms by hand has no start and its early row is added; the mortgage beside it starts on its day), `test_repos_ledger_before_start.py` (rows of exactly $1 in and $1 out before the start: a payment and a draw, the whole reason), `test_repos_ledger_left_out.py` (a row left out kept whole, memo and the file's id included, and added later by `add_left_out` as the file's row with both), `test_repos_ledger_left_shown.py` (the import's answer names the row whole: id, day, kind, exact amount, payee, reason), `test_repos_ledger_left_key.py` (two rows of a CSV without ids told apart by amount: the kept one matched, the other kept), `test_repos_ledger_left_out_of.py` (only the named imports' live rows, in the order kept, with SQLite's `reverse_unordered_selects` on, notes 16a), `test_repos_ledger_keeping.py` (a deleted import's kept rows and a deleted kept row are not matched again, both marked by hand, notes 22; `_keeping` directly leaves out the import it's asked for). No stubs; records by `apply_import` and `add_left_out`, a Loan's terms by hand. The seven files run whole in a few seconds on two workers.
+
+Counts (17): killed 16, standing 0, queued 1, bug 0, still left 0.
+
+Killed (16): `loan_start` 3 (a second guard: no save gives a non-loan account terms, so a hand-made Loan row, notes 22); `_before_start` 10; `left_out` 7, 8, 16, 17; `left_shown` 5, 6, 10, 11 (the "XX…XX" keys differ for every row, so not notes 13b); `_left_key` 1; `left_out_of` 3, 6; `_keeping` 6 (no save deletes an import: second guard, hand-marked, notes 22), 7, 17 (a kept row is deleted only when `add_left_out` adds it, after which the file's row matches the added transaction first: second guard, hand-marked, notes 22).
+
+Also queued beside a kill (notes 3), not counted again:
+- `x__keeping__mutmut_7`: remove: as batch 39's `x__apply_import__mutmut_121`: `_apply_import`, `_keeping`'s only caller, passes an import made just now whose rows left out are added only after `kept_out` is counted, so `but` excludes nothing; killed by a direct test of the docstring's rule ("the account's other live imports").
+
+Queued (1):
+- `x__before_start__mutmut_9`: equivalent: differs only for a zero amount, which never reaches `_before_start`: `_apply_import` leaves out only rows with `amount != 0` (a 0.00 line stays a $0 transaction, notes 11), and `add_left_out` reads only rows `left_out` kept.
+
+Proof: `dongryphon/MoolaKata:48367982193`: killed 16, survived 1 (the one queued). A scratch-copy trial (unchanged copy passes, a broken copy fails) showed the 16 killed and the 1 queued surviving.
+
+Doubts for the coordinator:
+1. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
