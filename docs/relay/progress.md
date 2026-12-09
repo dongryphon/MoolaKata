@@ -298,3 +298,26 @@ Doubts:
 - I tried each change first on a scratch copy of `src/moolakata` (notes 1, 30 and 37; scratch named `lane-23-b9-*`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 35 counted killed were killed.
 - Last year's `filers` text joins `ly.filers` in `books.filers` order (by `createdAt`). Both filers' rows of a joint book are one save's and carry one instant (notes 24), so the order is a tie left to row order (notes 16a, #778). The test compares the two names as a sorted pair rather than pin "John and Jane". `reverse_unordered_selects` didn't flip the order here, so I couldn't show the tie failing and wrote no xfail. If the owner wants this text men first, as the book's label is (S10.10.7), that's a rule to state, and the test can then pin it.
 - `test_a_reader_may_add_…` rests on S8.14.2's "an added account counts only while the filer who added it can still see it". That is the one way today that an account the reader may add has a live row in the book. A `counted=False` row for an account no filer owns is another such way.
+
+## Batch 10
+
+Coordinator's rulings on batch 9: the order of last year's filers text is commented on #778 (it should follow S10.10.7, as the label does), and the order-free assertion stays. The reversed-order direct read for `_filing` `_3` is right.
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main, so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`. Added `test_a_book_account_change_taken_off_or_never_made_is_not_found`: changing a book's account row that was deleted, and one with an id never made, is refused 404. The test pins the save's error for the record: no field, code `not-found`, words "Not found", and the record's id. No stubs.
+
+Counts (9): killed 7, standing 0, queued 2, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__book_account_read__mutmut_10`, `_14` (line 715, `books.get(..., "read")` → `None` / left to its default): equivalent: as batch 9's `_book_account_filer` `_5` and `_9`. `books.get`'s default is `"read"`, and `None` asks no permission either.
+
+Killed: `x__book_account_editable__mutmut_9`, `_10`, `_15` to `_19` (the not-found refusal's code and words).
+
+Proof: `dongryphon/MoolaKata:48274808694`, killed 7, survived 2 (about 25 minutes). Every one counted killed shows killed; the 2 that survived are the 2 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b10-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 7 counted killed were killed.
+- The words are the save's generic "Not found", which every missing record of every kind gives. I pinned them because a user sees them (the save's refusal and its title).
