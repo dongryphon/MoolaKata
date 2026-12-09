@@ -325,3 +325,34 @@ Proof: `dongryphon/MoolaKata:47485142456`, success: killed 34, survived 5 (exact
 Doubts for the coordinator:
 - 20, 64 and 101 are killed by pinning the part's bound at exactly `PART_BYTES` (a change of exactly 4 MiB travels whole; a part may be filled to exactly 4 MiB, the next part counted from 0). I read the 4 MB part as the size S11.4 names (notes 14: a named limit is pinned), not as tuning; if the owner reads S11.4's "about 4 MB" as making the part size tuning, these three become `mark:`.
 - 41 to 44: the `not in ("docs", "files")` filter on `head` could go with them (`cur` sets both keys right after); queued `equivalent:` rather than `remove:` since the line also builds `head`'s other keys.
+
+## Batch 43
+
+`signing.sign_request_digest` (8), `signing._answer_lines` (10), `signing.asked_of` (3), `signing.verify_answer` (1) and `signing.Nonces.first` (2). Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25).
+
+Files: `web/server/tests/test_signing_text.py` (the call's headers now read through starlette's `Headers`, as the receiver reads them, so no test is stricter than HTTP about a header name's case, notes 18); `web/server/tests/test_signing_nonces.py` (new: signing.py's nonce rules; `test_links.py` and `test_link_parts.py` are shared, notes 15); `web/server/tests/test_link_serve.py` (notes 33's split test, below; `test_a_long_list_all_of_one_day_is_one_piece`'s docstring narrowed to a day that fits in a part).
+
+Counts (24): killed 14, standing 0, queued 10, bug 0, still left 0.
+
+Killed: by `test_a_calls_nonce_is_16_random_bytes_base64url` (link-protocol.md §3.1 and connector-protocol.md §3 name 16 random bytes, base64url; `sign_request_digest` 9, 10), `test_a_call_and_its_answer_are_signed_over_their_lines_joined_by_newlines` (batch 42's: the answer's signature verifies over the text §3.3 names, built on its own; `_answer_lines` 1, 2, 3, 4, 8, 9, 10, 11, 16, 17), `test_an_answer_signed_by_another_key_is_refused_naming_who_should_have_signed` (both schemes: the refusal's code and words, which the link shows as its state, S12.11.1.1; `verify_answer` 57) and `test_a_nonce_is_kept_its_two_minutes_while_older_ones_are_forgotten` (a nonce seen at 0 and one at 100; at 121 only the first is forgotten, the second still refused; `Nonces.first` 8). Direct tests with plain values; nothing stubbed. Tried first on a scratch copy of the package (notes 1, 30; the unchanged copy passed, a broken one failed): these 14 failed, the 10 below passed.
+
+Queued:
+- `x_sign_request_digest__mutmut_41`: equivalent: the `MK-Link-Time` header's name as `MK-Link-time`: an HTTP header's name is the same in any case (RFC 9110 §5.1); the receiver reads it lower-cased through starlette's `Headers`, the Connector as HTTP does (notes 18).
+- `x_sign_request_digest__mutmut_42`: equivalent: the same, `MK-Link-TIME`.
+- `x_sign_request_digest__mutmut_45`: equivalent: the same for `MK-Link-Nonce` (`nonce`); `Signed.nonce` carries the value the client keeps.
+- `x_sign_request_digest__mutmut_46`: equivalent: the same, `NONCE`.
+- `x_sign_request_digest__mutmut_49`: equivalent: the same for `MK-Link-Signature` (`signature`).
+- `x_sign_request_digest__mutmut_50`: equivalent: the same, `SIGNATURE`.
+- `x_asked_of__mutmut_6`: equivalent: `scheme.lower("NONCE")` lower-cases the whole name, so it is the same string as `scheme.lower("nonce")`.
+- `x_asked_of__mutmut_16`: equivalent: the same for `scheme.lower("KEY")`.
+- `x_asked_of__mutmut_17`: equivalent: a call with a nonce and no key header (refused `unsigned`, its refusal still signed, `gate.refusal`) names the caller fingerprint of `unb64("XXXX")` in place of the empty key's: the answer's caller line is checked only by a caller against its own key's fingerprint, and a call with no key has no caller; neither value is any key's fingerprint, so no caller's check differs. See the doubts.
+- `xǁNoncesǁfirst__mutmut_7`: equivalent: `popitem(last=None)`: `OrderedDict.popitem` reads `last` as a truth value, so None pops the oldest as False does.
+
+Also added, counted for no survivor: `test_a_day_larger_than_a_part_is_split_into_parts_of_whole_records_by_date_then_id` (xfail strict, "walk: a day's records larger than a part are split, whole records by date then id (#839)"), notes 33: a day of 6000 records (about 6 MB) after a day of 3, newest first by date then id, through `split`: no part larger than a part and the parts together are the list. Today the whole list is one piece (the cut reaching into the big day takes all of it, and the small day with it) and travels as one part larger than a part; checked with `--runxfail` that it fails there.
+
+Proof: `dongryphon/MoolaKata:48238371096`, success: killed 14, survived 10 (exactly the 10 queued).
+
+Doubts for the coordinator:
+- 41 to 50: settled `equivalent:` by notes 18 (HTTP is the judge of a header name's case). Batch 42's test read the call's headers from the plain dict with exact case, which would have killed 45, 46, 49 and 50 by being stricter than HTTP; it now reads them as the receiver does.
+- `asked_of` 17: a missing key gives the empty key's fingerprint, an unreadable one "" (the `except ValueError`). If the owner wants one rule ("a call whose key can't be read answers no caller", ""), it is `shape:` and a test can pin it then.
+- #839 item 6 (a linked document's meta drops `amount`, `documentId` and `transactionId`): batches 38 and 39's tests still pin those keys in `meta` (`transactionId`, `documentId`, `amount`); the area PR that drops them needs those assertions changed. I didn't change or xfail them here, as notes 33 named only item 8 for this lane.
