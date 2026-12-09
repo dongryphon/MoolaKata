@@ -847,15 +847,25 @@ def _ticking(monkeypatch):
 
 def _made_from_last_year(server, couple, monkeypatch):
     """Jane's 2026 book made, under a ticking clock, from her 2025 one, which leaves out her
-    brokerage: the new book, its filer and its copied account rows, as stored."""
+    brokerage and claims Lisa with her UTMA: the new book and what its save stored."""
     from sqlalchemy import select
 
-    from moolakata.store.entities.taxes import TaxBook, TaxBookAccount, TaxBookFiler
+    from moolakata.store.entities.core import Activity
+    from moolakata.store.entities.taxes import (
+        TaxBook,
+        TaxBookAccount,
+        TaxBookDependent,
+        TaxBookFiler,
+        TaxDependentAccount,
+    )
 
     jane, _, a_id, _ = couple
     brk = new_account(jane, name="Brokerage", type="brokerage")
+    utma = new_account(jane, name="Lisa's UTMA", type="brokerage")
+    lisa = person(jane, "Lisa Doe", birthYear=2018)
     last = book(jane, 2025, [a_id])
     saved(create(jane, "TxBkA", bookId=last["id"], accountId=brk["id"], counted=False))
+    assert dependent(jane, last["id"], lisa, accountIds=[utma["id"]]).status_code == 200
     _ticking(monkeypatch)
     b = book(jane, 2026, [a_id], fromLastYear=True)
     monkeypatch.setattr(clock, "now", lambda: T0)
@@ -864,25 +874,178 @@ def _made_from_last_year(server, couple, monkeypatch):
         (filer,) = s.scalars(select(TaxBookFiler).where(TaxBookFiler.bookId == b["id"])).all()
         rows = s.scalars(select(TaxBookAccount).where(TaxBookAccount.bookId == b["id"])).all()
         assert [(r.accountId, r.counted) for r in rows] == [(brk["id"], False)]
-        return new.createdAt, filer, rows
+        (dep,) = s.scalars(select(TaxBookDependent).where(TaxBookDependent.bookId == b["id"]))
+        (held,) = s.scalars(
+            select(TaxDependentAccount).where(TaxDependentAccount.dependentId == dep.id)
+        ).all()
+        assert (dep.personId, held.accountId) == (lisa, utma["id"])
+        (told,) = s.scalars(select(Activity).where(Activity.subjectId == b["id"])).all()
+        return {
+            "book": new.createdAt,
+            "filer": filer.createdAt,
+            "accepted": filer.acceptedAt,
+            "accounts": {r.createdAt for r in rows},
+            "dependent": dep.createdAt,
+            "its accounts": held.createdAt,
+            "activity": told.createdAt,
+        }
 
 
 def test_a_new_books_filers_and_what_it_copies_from_last_year_carry_one_moment(
     server, couple, monkeypatch
 ):
-    # One save, one instant: its maker's filer row is made and accepted, and last year's
-    # accounts left out are copied, in the save's one moment (S8.14.1, S8.14.4).
-    _, filer, rows = _made_from_last_year(server, couple, monkeypatch)
-    assert filer.createdAt > T0
-    assert {filer.createdAt, filer.acceptedAt, *(r.createdAt for r in rows)} == {filer.createdAt}
+    # One save, one instant: its maker's filer row is made and accepted, last year's accounts
+    # left out are copied, and a dependent's accounts in their name, in the save's one moment
+    # (S8.14.1, S8.14.4).
+    at = _made_from_last_year(server, couple, monkeypatch)
+    assert at["filer"] > T0
+    assert {at["accepted"], *at["accounts"], at["its accounts"]} == {at["filer"]}
 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="mutation bug: a new book's own row is stamped before the moment its filers and"
-    " copied rows carry",
+    reason="walk: one save, one moment: a new book, the dependents it copies and its Activity"
+    " entry are stamped apart from its filers (#841)",
 )
 def test_a_new_book_is_made_in_the_moment_its_filers_are(server, couple, monkeypatch):
-    # One save, one instant: the book itself carries the moment its rows do.
-    made, filer, _ = _made_from_last_year(server, couple, monkeypatch)
-    assert made == filer.createdAt
+    # One save, one instant (#841 item 1): every stamp the save writes, its Activity entry
+    # among them.
+    at = _made_from_last_year(server, couple, monkeypatch)
+    assert {k: at[k] for k in ("book", "dependent", "activity")} == dict.fromkeys(
+        ("book", "dependent", "activity"), at["filer"]
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="walk: a book made with its carryover shares keeps them (#846)",
+)
+def test_a_book_made_with_its_carryover_shares_keeps_them(couple):
+    # S8.18, R3.11: a joint carryover's share typed when the book is made is the book's, as
+    # when it is changed; nothing sent is silently dropped.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id], carryoverShareShort="40.00", carryoverShareLong="150.00")
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    assert (d["carryoverShareShort"], d["carryoverShareLong"]) == ("40.00", "150.00")
+
+
+def test_a_filer_on_a_book_of_the_year_is_refused_naming_its_other_filer_by_first_name(
+    server, couple
+):
+    # S8.14.1: "You're a filer on 2025's tax book with John", whoever the refused one is.
+    from moolakata.store.entities.users import User
+
+    jane, john, a_id, b_id = couple
+    b = book(jane, 2026, [a_id, b_id])
+    assert john.post(f"/ui/api/tax-books/{b['id']}/accept").status_code == 200
+    with server.db.tx(unscoped="test: John's full name") as s:
+        s.get(User, b_id).displayName = "John Quincy Doe"
+    r = make(jane, "TaxBk", year=2026, filers=[a_id])
+    e = r.json()["errors"][0]
+    assert (e["field"], e["code"], e["message"]) == (
+        "filers",
+        "filer-has-a-book",
+        "You're a filer on 2026's tax book with John.",
+    )
+
+
+def test_a_filers_one_book_a_year_leaves_aside_the_book_it_is_asked_for(server, couple):
+    # S8.14.1: the book a filer accepts is not "another" book of its year. Its one caller,
+    # accepting, asks only before the filer has accepted; a direct test states the rule.
+    from moolakata.errors import Problem
+    from moolakata.ui.taxes import _one_a_year
+
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    with server.db.read(user=a_id) as s:
+        assert _one_a_year(s, a_id, 2026, "bookId", but=b["id"]) is None
+        with pytest.raises(Problem) as no:
+            _one_a_year(s, a_id, 2026, "bookId")
+        assert (no.value.errors[0].field, no.value.code, no.value.detail) == (
+            "bookId",
+            "filer-has-a-book",
+            "You're a filer on 2026's tax book.",
+        )
+
+
+def _filed_separately(server, couple):
+    """Jane and John filed 2025 on books of their own, made in that order, and Jane makes
+    their joint 2026 book from last year, for John to accept. Jane's book leaves out her A,
+    X and C and claims Lisa (with her UTMA) and Sam, 20 in 2026; John's adds A and C (shared
+    with him), leaves out his B, and claims Tom, 19 in 2026. Jane's 2025 book left out Y and
+    then counted it again; her 2024 book, made after it, left out D."""
+    jane, john, a_id, b_id = couple
+    pa = jane.get("/ui/api/profile").json()["personId"]
+    acct = {n: new_account(jane, name=n, type="brokerage") for n in ("A", "C", "D", "X", "Y")}
+    acct["B"] = new_account(john, name="B", type="brokerage")
+    acct["UTMA"] = new_account(jane, name="Lisa's UTMA", type="brokerage")
+    for n in ("A", "C"):
+        assert share(jane, "account", acct[n]["id"], users={b_id: "read"}).status_code == 200
+    lisa = person(jane, "Lisa Doe", birthYear=2018)
+    child_of(jane, pa, lisa)
+    sam = person(jane, "Sam Doe", "male", birthYear=2006)
+    tom = person(jane, "Tom Doe", "male", birthYear=2007)
+
+    def rows(c, b, **counted):
+        for n, k in counted.items():
+            saved(create(c, "TxBkA", bookId=b["id"], accountId=acct[n]["id"], counted=k))
+
+    hers = book(jane, 2025, [a_id])
+    rows(jane, hers, A=False, X=False, C=False, Y=False)
+    old = book(jane, 2024, [a_id])  # after 2025's, which copies nothing of it
+    rows(jane, old, D=False)
+    d = jane.get(f"/ui/api/tax-books/{hers['id']}").json()
+    y = next(x for x in d["leftOut"] if x["id"] == acct["Y"]["id"])
+    gone = {"id": y["rowId"], "version": y["rowVersion"]}
+    assert remove(jane, "TxBkA", gone).status_code == 200
+    assert dependent(jane, hers["id"], lisa, accountIds=[acct["UTMA"]["id"]]).status_code == 200
+    assert dependent(jane, hers["id"], sam).status_code == 200
+    his = book(john, 2025, [b_id])
+    rows(john, his, A=True, B=False, C=True)
+    assert dependent(john, his["id"], tom).status_code == 200
+    joint = book(jane, 2026, [a_id, b_id], fromLastYear=True)
+    return joint, {n: a["id"] for n, a in acct.items()}, lisa
+
+
+def test_a_joint_book_copies_each_filers_last_year_once_their_live_rows_only(server, couple):
+    # S8.14.4: from each of last year's books (two after filing separately), each account
+    # left out or added once, and none from another year's book or taken off since; each
+    # account shown with its own row in this book, or none.
+    jane, john, *_ = couple
+    joint, acct, _ = _filed_separately(server, couple)
+    assert john.post(f"/ui/api/tax-books/{joint['id']}/accept").status_code == 200
+    d = jane.get(f"/ui/api/tax-books/{joint['id']}").json()
+    left = {a["id"]: a for a in d["leftOut"]}
+    added = {a["id"]: a for a in d["accounts"] if a["rowId"]}
+    assert sorted(left.keys() | added.keys()) == sorted(acct[n] for n in "ABCX")
+    assert {acct["B"], acct["X"]} <= left.keys()
+    assert all(a["rowVersion"] == 1 for a in [*left.values(), *added.values()])
+    # D (left out in 2024) and Y (counted again) are counted here, with no row of this book.
+    plain_rows = {a["id"]: (a["rowId"], a["rowVersion"]) for a in d["accounts"]}
+    assert plain_rows[acct["D"]] == plain_rows[acct["Y"]] == (None, 0)
+    # Lisa is carried, with her relation; Sam and Tom are past a qualifying child's age.
+    assert [(x["name"], x["relation"]) for x in d["dependents"]] == [("Lisa Doe", "daughter")]
+
+
+def test_a_copy_from_last_year_names_the_dependents_it_left_out_from_each_book(server, couple):
+    # S8.14.4: a copy from two books names everyone it left out. The copy's caller drops the
+    # names when the second filer accepts; a direct test states the rule.
+    from sqlalchemy import select
+
+    from moolakata.store.entities.taxes import TaxBook, TaxBookFiler
+    from moolakata.ui.taxes import _from_last_year
+
+    _, _, _, b_id = couple
+    joint, _, _ = _filed_separately(server, couple)
+    with server.db.tx(unscoped="test: John accepted, the copy made") as s:
+        f = s.scalars(
+            select(TaxBookFiler).where(
+                TaxBookFiler.bookId == joint["id"], TaxBookFiler.userId == b_id
+            )
+        ).one()
+        f.acceptedAt = T0
+        s.flush()
+        assert sorted(_from_last_year(s, s.get(TaxBook, joint["id"]), T0)) == [
+            "Sam Doe",
+            "Tom Doe",
+        ]
