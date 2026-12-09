@@ -838,5 +838,5 @@ Proof: none run (notes 44). A scratch-copy trial (unchanged copy passes, a broke
 
 Doubts for the coordinator:
 1. `match_transfer` 21, 22, 24, 25: the query's filters and `transfers.candidates` state the same conditions, so no row tells either copy apart through `match_transfer`. Notes 22 keeps a second guard and tests it directly with a hand-made row, but here no hand-made row reaches one copy without the other; a direct test would have to watch the query's rows (a spy on `transfers.best`, an internal). I queued them `equivalent:`; if notes 22 is read to cover them, the spy test kills all four.
-2. `latest_activity`'s docstring says "its newest import or transaction", but it reads transactions only; the test pins what the code does (an import alone moves nothing). Owner's call whether an import with nothing added should count (S12.2.2's "when it was last updated").
+2. `latest_activity`'s docstring says "its newest import or transaction", but it reads transactions only; the test states transactions only and has no import in it. Owner's call whether an import with nothing added should count (S12.2.2's "when it was last updated").
 3. Notes 36: no walk decision changes what this lane's earlier tests state, so nothing restated.
