@@ -443,3 +443,40 @@ Proof: `dongryphon/MoolaKata:48256522169`, success: killed 34, survived 5 (exact
 Doubts for the coordinator:
 - `_colour_create` 12 is counted standing (filter), as batch 44's `_chosen` 5, though the same lookup could be tried in an unscoped session like `_colour_editable`'s check; that needs a request carrying the server for `_colour_check`, which I didn't build by hand.
 - `_colour_editable`'s check (`row.deleted or row.userId != caller`) is counted killed by the brief's access-check kind (a direct call in an unscoped session), not as a standing filter, since it refuses rather than filters.
+
+## Batch 46
+
+`linked._colour_register` (15), `linked._open` (7), `linked._note_viewed` (2) and `linked._mine_items` (1). Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25).
+
+Files: `web/server/tests/test_linked_households.py`; `web/server/src/moolakata/ui/linked.py` (a `# pragma: no mutate start`/`end` around `_colour_register`'s `save.register(...)`, its reason above it; nothing else).
+
+Counts (25): killed 8, standing 15, queued 2, bug 0, still left 0.
+
+Killed: by `test_a_locked_copys_items_documents_and_files_are_refused_until_its_key_is_entered`
+(items, a document and files read while the copy is locked: each 423 `copy-locked` in its words;
+`_open` 13, 14, 19 to 23) and `test_who_viewed_a_copy_is_recorded_again_from_the_hours_end_on`
+(a direct call of `_note_viewed` at 0, an hour less a second and exactly an hour on: recorded,
+not, recorded again; `_note_viewed` 8). `time.monotonic` is stubbed there (the clock boundary)
+and `_viewed` set empty for the test.
+
+Standing (import-time: `_colour_register` runs only while the module is imported, so mutmut
+can't put its changes in force; what it registers is tested by
+`test_a_colour_choice_is_made_changed_found_stale_and_taken_back_through_the_save`: the kind's
+prefix; each save answering the household's copy as its page reads it (`read`); a change sending
+only the colour and one sending only the household, the rest kept as it stands (`current`); a
+change to an older version answered 412 with the copy as it is; taking it back recording when
+and by whom, `deletedAt` and `deletedById` (notes 13a), the household back to the next free
+colour (`delete`). Tried on a scratch copy, where each change is in force from the import: all 15
+failed. The mark, checked with mutmut 3.8.0's own mutation of the file, drops exactly
+`_colour_register`'s 30 changes and no other function's):
+- `x__colour_register__mutmut_5`, `_6`, `_7`, `_8`, `_9`, `_10`, `_22` to `_30`: standing: import-time.
+
+Queued:
+- `x__note_viewed__mutmut_10`: equivalent: `srv.db.tx(user=None)`, a session naming neither user nor why, only inserts the Activity entry: such a session refuses only a read of a table with a view (schema.md §7.6), and Activity's entries aren't write-checked (§7.7), so the same entry is written. See the doubts.
+- `x__mine_items__mutmut_9`: remove: the `or "[]"` on the copy's `Item.viewers` is never read: the column is NOT NULL (`copydb.py`) and written only as `json.dumps` of a list (`changes.py`), as batch 44's `_mine` 7.
+
+Proof: `dongryphon/MoolaKata:48262019253`, success: killed 8, survived 2 (exactly the 2 queued), missing 15 (the `_colour_register` changes, no longer made under the mark).
+
+Doubts for the coordinator:
+- `_note_viewed` 8: the hour is in no requirement (S11.8 says only that who viewed linked data is recorded), so the hour itself is tuning (notes 14); I pinned only the boundary, reading `_viewed`'s entry as kept an hour and then gone, an expiry from its instant on (notes 9, 18), at the real `VIEWED_EVERY`. If the owner reads the whole throttle as tuning, 8 becomes `mark:`.
+- `_note_viewed` 10: a session naming neither user nor why can write unchecked (schema.md §7.6 only refuses its reads). If the owner wants such a session refused outright, `Database._scope` would refuse it and 10 would then be killed by any viewed test; as the code is, `user=user_id` documents whose write it is.
