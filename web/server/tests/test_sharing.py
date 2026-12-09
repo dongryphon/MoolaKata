@@ -120,7 +120,8 @@ def test_count_in_my_totals_and_all_my_accounts(server):
     assert sorted(everything["accountIds"]) == sorted([mine["id"], hers["id"]])
     assert everything["value"] == "1010.00"
     r = create(c["jane"], "CntAc", accountId=hers["id"], counted=True)
-    assert r.status_code == 409 and r.json()["errors"][0]["code"] == "owner-counts"
+    _refused(r, 409, None, "owner-counts",
+             "Your own accounts count by their Count in net worth setting.")  # fmt: skip
 
 
 def test_portfolio_viewers_see_only_their_accounts(server):
@@ -317,7 +318,9 @@ def test_count_in_my_totals_is_set_once_per_account_and_stays_with_it(server):
              "counted-fixed", "It stays with its account.")  # fmt: skip
     mine = saved(change(c["john"], "CntAc", mine, counted=False))
     assert mine["counted"] is False
-    assert change(c["bart"], "CntAc", mine, counted=True).status_code == 404
+    r = change(c["bart"], "CntAc", mine, counted=True)
+    assert r.status_code == 404, r.text
+    assert [(e["code"], e["message"]) for e in r.json()["errors"]] == [("not-found", "Not found")]
 
 
 def test_activity_goes_to_the_people_concerned_without_amounts(server, admin_client):
@@ -718,3 +721,65 @@ def test_taking_a_share_away_drops_only_the_tags_of_whoever_no_longer_reaches_it
     tags = {w: c[w].get(f"/ui/api/transactions/{t['id']}").json()["tags"]
             for w in ("jane", "john", "bart")}  # fmt: skip
     assert tags == {"jane": ["jane"], "john": [], "bart": ["bart"]}
+
+
+def test_each_receiver_sets_count_in_my_totals_once_for_each_account_shared_with_them(server):
+    """S10.7: Count in my totals is each receiver's own, one for each account: John's on one
+    account leaves Bart free to set his on it, and John free to set his on another; a
+    receiver's off stays off."""
+    u, c = setup(server)
+    hers = new_account(c["jane"], openingBalance="100.00", openingDate="2026-01-01")
+    other = new_account(c["jane"], name="Other", openingBalance="7.00", openingDate="2026-01-01")
+    share(c["jane"], "account", hers["id"], users={u["john"].id: "read", u["bart"].id: "read"})
+    share(c["jane"], "account", other["id"], users={u["john"].id: "read"})
+    saved(create(c["john"], "CntAc", accountId=hers["id"], counted=True))
+    assert saved(create(c["john"], "CntAc", accountId=other["id"], counted=True))["counted"]
+    bart = saved(create(c["bart"], "CntAc", accountId=hers["id"], counted=False))
+    assert bart["counted"] is False
+    johns = c["john"].get("/ui/api/portfolios/all").json()
+    assert (sorted(johns["accountIds"]), johns["value"]) == (
+        sorted([hers["id"], other["id"]]), "107.00")  # fmt: skip
+    barts = c["bart"].get("/ui/api/portfolios/all").json()
+    assert (barts["accountIds"], barts["value"]) == ([], "0.00")
+
+
+def test_count_in_my_totals_is_its_receivers_own_even_read_as_the_server(server):
+    """S10.7: the accounts a user counts are their own live records ticked, and only theirs
+    changes or makes one, also in a session that isn't scoped to them (schema.md §7.6)."""
+    from moolakata.errors import Problem
+    from moolakata.store.entities.sharing import CountedAccount
+    from moolakata.store.entities.users import User
+    from moolakata.ui import save, sharing
+    from moolakata.ui.deps import Caller
+    from moolakata.ui.sharing import CountedRecord, counted_for
+
+    u, c = setup(server)
+    a, b, d, e = (new_account(c["jane"], name=n) for n in ("A", "B", "D", "E"))
+    for x in (a, b, d):
+        share(c["jane"], "account", x["id"], users={u["john"].id: "read"})
+    share(c["jane"], "account", a["id"], users={u["john"].id: "read", u["bart"].id: "read"})
+    share(c["jane"], "account", e["id"], users={u["bart"].id: "read"})
+    saved(create(c["john"], "CntAc", accountId=a["id"], counted=True))
+    gone = saved(create(c["john"], "CntAc", accountId=b["id"], counted=True))
+    saved(remove(c["john"], "CntAc", gone))
+    saved(create(c["john"], "CntAc", accountId=d["id"], counted=False))
+    barts = saved(create(c["bart"], "CntAc", accountId=e["id"], counted=True))
+
+    def ctx(s, who):
+        return save.Ctx(s, Caller(s.get(User, u[who].id), s, False), None, frozenset())
+
+    with server.db.tx(unscoped="test") as s:
+        assert counted_for(s, u["john"].id) == {a["id"]}
+        for row in (gone, barts):
+            with pytest.raises(Problem) as refused:
+                sharing._counted_editable(ctx(s, "john"), row["id"])
+            assert (refused.value.status, refused.value.code, refused.value.detail) == (
+                404, "not-found", "Not found")  # fmt: skip
+        # Bart sets his own on A, which John counts.
+        new = new_id("CntAc")
+        sharing._counted_create(
+            ctx(s, "bart"), new, CountedRecord(accountId=a["id"], counted=False)
+        )
+        assert (s.get(CountedAccount, new).userId, s.get(CountedAccount, new).counted) == (
+            u["bart"].id, False)  # fmt: skip
+        s.rollback()

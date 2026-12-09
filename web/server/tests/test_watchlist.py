@@ -372,3 +372,14 @@ def test_the_quote_interval_is_taken_in_its_steps(admin_client, minutes):
     r = create(admin_client, "Setng", key="watchlistQuoteMinutes", value=minutes)
     assert r.status_code == 200, r.text
     assert admin_client.get("/ui/api/watchlist").json()["quoteMinutes"] == minutes
+
+
+def test_a_change_is_a_percentage_of_its_base_and_none_from_a_base_of_nothing():
+    """S12.2.12: the day's and year's change are the price's move as a percentage of the close
+    it is measured from, to the cent; a close of 1 is a base like any other, and none (or 0)
+    gives no change rather than a division by it."""
+    from moolakata.ui.watchlist import _change
+
+    assert _change(D("1.10"), D("1")) == D("10.00")
+    assert _change(D("0.75"), D("0.50")) == D("50.00")
+    assert (_change(D("5"), D("0")), _change(D("5"), None)) == (None, None)
