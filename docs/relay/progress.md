@@ -321,3 +321,28 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b10-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 7 counted killed were killed.
 - The words are the save's generic "Not found", which every missing record of every kind gives. I pinned them because a user sees them (the save's refusal and its title).
+
+## Batch 11
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_a_dependents_refusals_name_their_field_code_and_words`: through the save, a claim neither qualifying child nor relative, months -1 and 13, both at once (two errors, each at its field), a filer as their own dependent, an account the book doesn't count, and a person already on the book, each by its field, code and words; months 0 (a relative) and 12 (a child) kept, on each bound (S8.14.5.1, R3.7).
+- `test_a_refused_dependents_problem_is_its_first_refusals_code_and_words`: a direct test of `_dependent_values` on plain values (the claim and months checks read nothing stored): the Problem's status, code and words are its first refusal's, its errors every refusal (`errors.refuse_all`'s rule).
+
+No stubs.
+
+Counts (45): killed 45, standing 0, queued 0, bug 0, still left 0.
+
+Also queued, though killed (notes item 3):
+
+- `moolakata.ui.taxes.x__dependent_values__mutmut_38`, `_39` (line 784, the Problem's own code or words `None`): remove: `_dependent_values`' only callers are the save's `_dep_create` and `_dep_update`, whose `attempt` reads only the refusals' fields when there are any, so the Problem's own code and words are never read. Killed by the direct test. `refuse_all(e)` (errors.py) states the same rule in one line and could replace the `if e: raise Problem(...)` (as lane 11's `_made`, lane 14's `record`).
+
+Killed: `_4`, `_6`, `_10` to `_12`, `_15` to `_17` (claimed-as-invalid's field and words); `_19`, `_20` (months 0 kept); `_24`, `_26`, `_30`, `_31`, `_34` to `_36` (months-invalid's); `_38`, `_39` (the direct test); `_40`, `_44` (every refusal at once, at its field: without the errors the save answers one at no field); `_74`, `_76`, `_80` to `_82`, `_85` to `_87` (dependent-filer's); `_95`, `_97`, `_101` to `_103`, `_106` to `_108` (dependent-twice's); `_116`, `_118`, `_122` to `_124`, `_127` to `_129` (account-not-counted's).
+
+Proof: `dongryphon/MoolaKata:48281168901`, killed 45 (about 25 minutes). Every one counted killed shows killed.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b11-trial`, deleted after). The unchanged copy passed and a broken copy failed first. All 45 were killed.
+- Months 0 is kept as the refusal's words state ("From 0 to 12."); S8.14.5.1 names the months but not their range. If the owner means a qualifying child to have lived with the filers at least some months, that's the preparer's call (S8.18), not a check here.
