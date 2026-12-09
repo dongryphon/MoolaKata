@@ -1812,3 +1812,40 @@ def test_a_saved_filing_answers_with_its_own_live_documents(couple):
     assert remove(jane, "TxDoc", gone).status_code == 200
     answer = saved(change(jane, "Filng", f, preparedBy="Pat"))
     assert [(d["id"], d["form"]) for d in answer["documents"]] == [(kept["id"], "Form 8606")]
+
+
+def test_an_estimated_payments_refusals_name_their_field_code_and_words(couple):
+    # S8.15, R3.7: an estimated payment's quarter is 1 to 4 and its amount zero or more, each
+    # refused at its field, both at once; it is matched to a live transaction only. Quarter 4
+    # and an amount of 0 are kept, on each bound.
+    jane, _, a_id, _ = couple
+    bank = new_account(jane, name="Checking")
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+
+    def pay(**kw):
+        return make(jane, "EstPy", **{"filingId": f["id"], "quarter": 1, "amount": "100", **kw})
+
+    def refused(**kw):
+        r = pay(**kw)
+        assert r.status_code == 422, r.text
+        return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+    quarter = ("quarter", "quarter-invalid", "1 to 4.")
+    amount = ("amount", "amount-invalid", "Zero or more.")
+    assert refused(quarter=0, amount="-0.01") == [quarter, amount]
+    assert refused(quarter=5) == [quarter]
+    assert refused(amount="-100") == [amount]
+
+    gone = add(jane, bank["id"], "-300.00", "2026-04-14", payee="IRS USATAXPYMT")
+    assert remove(jane, "Txn", gone).status_code == 200
+    for txn in (gone["id"], new_id("Txn")):
+        assert refused(transactionId=txn) == [
+            ("transactionId", "not-found", "No such transaction.")
+        ]
+
+    paid = add(jane, bank["id"], "-1500.00", "2026-04-15", payee="IRS USATAXPYMT")
+    r = pay(quarter=4, amount="0", transactionId=paid["id"])
+    assert r.status_code == 200, r.text
+    kept = r.json()
+    assert (kept["quarter"], kept["amount"], kept["transactionId"]) == (4, "0.00", paid["id"])
