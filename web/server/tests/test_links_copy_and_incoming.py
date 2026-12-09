@@ -1,6 +1,6 @@
-"""Settings › Linked Servers as an admin sees each link (requirements S11.7, S11.9): its copy's
-access key, size, items and whether it is unlocked, and the shares it brings in and sends,
-oldest first."""
+"""Settings › Linked Servers as an admin sees each link (requirements S11.7, S11.9): its peer,
+times, sync and people there, its copy's access key, size, items and whether it is unlocked,
+the shares it brings in and sends, oldest first, and what an invitation or a join is refused."""
 
 import datetime as dt
 import json
@@ -226,3 +226,209 @@ def test_what_a_link_sends_is_one_entry_per_item_naming_its_live_people_there(
         {"kind": "person", "ownerName": "", "sharedAt": _iso(T0),
          "names": ["Lisa"], "includeReceipts": False},
     ]  # fmt: skip
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: Settings › Linked Servers lists as sent a share with a remote user "
+    "set inactive, which never crosses (#856)",
+)
+def test_a_share_with_a_remote_user_set_inactive_is_not_listed_as_sent(server, admin_client, fixed):
+    """S11.7, S11.3: what a link sends is listed as it is sent: a share with one of the link's
+    people who is inactive there never crosses, so it isn't listed."""
+    from moolakata.store.entities.accounts import Account
+
+    make_user(server, "jane")
+    ours = _link(server, [])
+    with server.db.tx(unscoped="test") as s:
+        jane = s.scalars(select(User).where(User.username == "jane")).one()
+        remote = _directory(s, ours, "Bart", "Homer")
+        remote["Homer"].active = False
+        checking = Account(id=ids.new_id("Acct"), ownerId=jane.id, name="Checking", type="checking")
+        savings = Account(id=ids.new_id("Acct"), ownerId=jane.id, name="Savings", type="checking")
+        s.add_all([checking, savings])
+        s.flush()
+        _share(s, "account", checking.id, remote["Bart"], T0)
+        _share(s, "account", savings.id, remote["Homer"], T0)
+
+    assert _links(admin_client)[ours]["outgoing"] == [
+        {"kind": "account", "ownerName": "Jane", "sharedAt": _iso(T0),
+         "names": ["Bart"], "includeReceipts": False},
+    ]  # fmt: skip
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: Settings › Linked Servers lists as sent a gift plan for the other "
+    "server's own person, which never crosses (#856)",
+)
+def test_a_gift_plan_for_the_peers_own_person_is_not_listed_as_sent(server, admin_client, fixed):
+    """S11.7, S7.8.5: gifts for one of the other server's own people never cross, so their gift
+    plan isn't listed as sent; a gift plan for someone else shared with them is."""
+    from moolakata import people
+    from moolakata.store.entities.education import GiftPlan
+
+    make_user(server, "jane")
+    ours = _link(server, [])
+    with server.db.tx(unscoped="test") as s:
+        jane = s.scalars(select(User).where(User.username == "jane")).one()
+        remote = _directory(s, ours, "Bart", "Lisa")
+        grandma = people.make(s, "Grandma", "female", jane.id)
+        for_grandma = GiftPlan(id=ids.new_id("GfPln"), ownerId=jane.id, personId=grandma.id)
+        for_bart = GiftPlan(
+            id=ids.new_id("GfPln"), ownerId=jane.id, personId=remote["Bart"].personId
+        )
+        s.add_all([for_grandma, for_bart])
+        s.flush()
+        _share(s, "gift-plan", for_grandma.id, remote["Bart"], T0)
+        _share(s, "gift-plan", for_bart.id, remote["Lisa"], T0)
+
+    assert _links(admin_client)[ours]["outgoing"] == [
+        {"kind": "gift-plan", "ownerName": "Jane", "sharedAt": _iso(T0),
+         "names": ["Bart"], "includeReceipts": False},
+    ]  # fmt: skip
+
+
+def _rows(s, *links: Link) -> None:
+    for link in links:
+        s.add(link)
+    s.flush()
+
+
+def test_a_link_shows_its_peer_its_times_its_sync_and_its_people_there_by_name(
+    server, admin_client, fixed
+):
+    """S11.7, S11.6, S11.1.3: each link as its admins see it: the peer's server and household,
+    its address, its key's fingerprint and its version; when the link was made, last answered,
+    failing since, broken and ended; what it refused and what was refused it; how far a large
+    change has come; and the peer's people who aren't removed there, by name, each with their
+    id here, username and email, whatever order the store gives them in. An invitation's code
+    shows when it expires only while it waits to be joined: once joined it is spent."""
+    from moolakata.links import keys, manage
+
+    day, hour = dt.timedelta(days=1), dt.timedelta(hours=1)
+    key = bytes(range(32))
+    live = Link(id=ids.new_id("Link"), state="active", role="inviter", peerName="doe-parents",
+                householdName="Jeremy & Candace", householdAvatar=json.dumps({"emoji": "🏡"}),
+                address="https://parents.test", peerKey=keys.b64(key), peerVersion="0.4.1",
+                codeExpiresAt=T0 - 29 * day,  # its code's, joined since
+                lastOkAt=T0 - 2 * hour, lastError="parents.test didn't answer",
+                failingSince=T0 - hour, refusal="a change from the future",
+                peerRefusal="a directory too long", createdAt=T0 - 30 * day,
+                syncThrough=dt.date(2026, 5, 1), syncBytes=1200, syncTotal=5000,
+                brokenAt=T0 - hour / 2)  # fmt: skip
+    ended = Link(id=ids.new_id("Link"), state="ended", role="joiner", createdAt=T0 - 9 * day,
+                 endedAt=T0 - day)  # fmt: skip
+    invited = Link(id=ids.new_id("Link"), state="invited", role="inviter",
+                   codeExpiresAt=T0 + day, createdAt=T0)  # fmt: skip
+    joined = Link(id=ids.new_id("Link"), state="requested", role="inviter",
+                  codeExpiresAt=T0 + day, createdAt=T0)  # fmt: skip
+    with server.db.tx(unscoped="test") as s:
+        _rows(s, live, ended, invited, joined)
+
+        def directory(*rows: tuple[str, str, str | None]) -> None:
+            users = [{"id": n.lower(), "username": u, "displayName": n, "email": e}
+                     for n, u, e in rows]  # fmt: skip
+            manage.apply_directory(s, s.get(Link, live.id), {"users": users})
+
+        lisa = ("Lisa", "lisa.s", "lisa@parents.test")
+        bart = ("Bart", "bart", None)
+        directory(lisa, ("Maggie", "maggie", "maggie@parents.test"), bart)
+        directory(lisa, bart)  # Maggie removed there
+        user_id = {
+            u.displayName: u.id for u in s.scalars(select(User).where(User.linkId == live.id))
+        }
+
+    nothing = dict.fromkeys(
+        ("peerName", "householdName", "householdAvatar", "address", "fingerprint", "peerVersion",
+         "codeExpiresAt", "lastOkAt", "lastError", "failingSince", "refusal", "peerRefusal",
+         "endedAt", "pausedUntil", "syncThrough", "syncBytes", "syncTotal", "certificate",
+         "certificateOffered", "brokenAt", "linkedCopy"))  # fmt: skip
+    want = {
+        live.id: {
+            "id": live.id, "state": "active", "role": "inviter", "peerName": "doe-parents",
+            "householdName": "Jeremy & Candace", "householdAvatar": {"emoji": "🏡"},
+            "address": "https://parents.test",
+            "fingerprint": keys.short(keys.fingerprint(key)), "peerVersion": "0.4.1",
+            "codeExpiresAt": None, "lastOkAt": _iso(T0 - 2 * hour),
+            "lastError": "parents.test didn't answer", "failingSince": _iso(T0 - hour),
+            "refusal": "a change from the future", "peerRefusal": "a directory too long",
+            "createdAt": _iso(T0 - 30 * day), "endedAt": None, "pausedUntil": None,
+            "syncThrough": "2026-05-01", "syncBytes": 1200, "syncTotal": 5000,
+            "users": [
+                {"id": user_id["Bart"], "username": "bart", "displayName": "Bart",
+                 "email": None},
+                {"id": user_id["Lisa"], "username": "lisa.s", "displayName": "Lisa",
+                 "email": "lisa@parents.test"},
+            ],
+            "certificate": None, "certificateOffered": None, "brokenAt": _iso(T0 - hour / 2),
+            "linkedCopy": {
+                "keyMadeAt": None, "keyMadeBy": None, "sizeBytes": 0, "receipts": 0,
+                "items": 0, "waiting": 0, "unlocked": False, "unlockedBy": None,
+                "unlockedAt": None, "locksInSeconds": None,
+            },
+            "incoming": [], "outgoing": [],
+        },
+        ended.id: {**nothing, "id": ended.id, "state": "ended", "role": "joiner",
+                   "createdAt": _iso(T0 - 9 * day), "endedAt": _iso(T0 - day), "users": [],
+                   "incoming": [], "outgoing": []},
+        invited.id: {**nothing, "id": invited.id, "state": "invited", "role": "inviter",
+                     "codeExpiresAt": _iso(T0 + day), "createdAt": _iso(T0), "users": [],
+                     "incoming": [], "outgoing": []},
+        joined.id: {**nothing, "id": joined.id, "state": "requested", "role": "inviter",
+                    "createdAt": _iso(T0), "users": [], "incoming": [], "outgoing": []},
+    }  # fmt: skip
+    for reverse in ("ON", "OFF"):
+        # SQLite's rows turned round where a query asks no order, then as it gives them.
+        def order(conn, reverse=reverse):
+            conn.exec_driver_sql(f"PRAGMA reverse_unordered_selects = {reverse}")
+
+        event.listen(server.db.engine, "begin", order)
+        try:
+            assert _links(admin_client) == want, reverse
+        finally:
+            event.remove(server.db.engine, "begin", order)
+
+
+def _refused(r, status: int, field: str | None, code: str, words: str) -> None:
+    assert r.status_code == status, r.text
+    body = r.json()
+    assert (body["code"], body["detail"]) == (code, words)
+    assert body["errors"] == [{"field": field, "code": code, "message": words}]
+
+
+def test_a_link_code_that_isnt_one_is_refused_at_the_code(admin_client):
+    """S11.1, R3.7: a code to join with that isn't a link code, or is damaged, is refused at the
+    code, in words saying which."""
+    join = "/ui/api/settings/links/join"
+    _refused(admin_client.post(join, json={"code": "hello"}), 422, "code", "code-invalid",
+             "That isn't a MoolaKata link code: it starts mkl1.")  # fmt: skip
+    _refused(admin_client.post(join, json={"code": "mkl1.!!"}), 422, "code", "code-invalid",
+             "The link code is damaged: copy it again whole.")  # fmt: skip
+
+
+def test_an_invitation_with_no_address_to_reach_this_server_is_refused_as_a_whole(
+    admin_client,
+):
+    """S11.1: an invitation needs this server's link address, for the other server to reach it:
+    without one it is refused as a whole, at no field, in words saying what to set."""
+    _refused(admin_client.post("/ui/api/settings/links/invitations"), 422, None, "no-address",
+             "Set this server's link address (or its public URL) first, so the other server "
+             "can reach it.")  # fmt: skip
+
+
+def test_joining_a_server_that_doesnt_answer_is_refused_as_a_bad_gateway(
+    server, admin_client, monkeypatch
+):
+    """S11.1, S11.7: a server named by a code that doesn't answer is unreachable: the join is
+    refused as a bad gateway (502), not as a wrong code, naming the address."""
+    from linkpair import Wire
+
+    from moolakata import net
+    from moolakata.links import manage
+
+    server.guard = net.Guard(resolver=lambda host, port: ["192.0.2.10"])  # a LAN address
+    Wire().install(monkeypatch)  # a network on which no server answers
+    code = manage.encode_code("https://far.test", "0" * 64, "secret")
+    _refused(admin_client.post("/ui/api/settings/links/join", json={"code": code}), 502, None,
+             "unreachable", "https://far.test didn't answer (ConnectError).")  # fmt: skip
