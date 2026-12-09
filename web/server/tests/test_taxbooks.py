@@ -749,7 +749,8 @@ def test_a_book_lists_both_filers_once_one_is_made_inactive(server, couple):
 
 @pytest.mark.xfail(
     strict=True,
-    reason="mutation bug: a filer made inactive is named '?' on their book to the other filer",
+    reason="mutation bug: a filer made inactive is named '?' on their book to the other filer"
+    " (#836)",
 )
 def test_a_filer_made_inactive_keeps_their_name_on_the_book(server, couple):
     # R3.14: an inactive user is left out of new choices, never out of a record that names
@@ -757,3 +758,34 @@ def test_a_filer_made_inactive_keeps_their_name_on_the_book(server, couple):
     row, a_id, b_id = _inactive_filer(server, couple)
     assert [(f["id"], f["name"]) for f in row["filers"]] == [(b_id, "John"), (a_id, "Jane")]
     assert row["label"] == "2026 · John & Jane (joint)"
+
+
+def test_a_books_label_is_its_year_and_its_filers_first_names_joint_for_two():
+    # S8.14.1: a book is called by its year and its filers, in the order given (S10.10.7), each
+    # by the first word of their name, and a joint one is marked so.
+    from moolakata.store.entities.taxes import TaxBook
+    from moolakata.ui.taxes import Filer, _book_label
+
+    b = TaxBook(id="TaxBk_1", ownerId="User_1", year=2026)
+    john = Filer(id="User_2", name="John Q Doe", accepted=False)
+    jane = Filer(id="User_1", name="Jane Doe", accepted=True)
+    assert _book_label(None, b, [john, jane]) == "2026 · John & Jane (joint)"
+    assert _book_label(None, b, [jane]) == "2026 · Jane"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="walk: an amended return dated before its original is refused at its filing day (#842)",
+)
+def test_an_amended_return_filed_before_its_original_is_refused_at_its_filing_day(couple):
+    # S2.8: an amendment follows the return it amends; one filed the same day or later saves.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2025, [a_id])
+    federal = {"bookId": b["id"], "jurisdiction": "federal", "progress": "filed"}
+    r = make(jane, "Filng", **federal, form="1040", filedOn="2026-04-10")
+    original = next(f for f in r.parent()["filings"] if f["form"] == "1040")
+    amends = {**federal, "form": "1040-X", "amendsId": original["id"]}
+    bad = make(jane, "Filng", **amends, filedOn="2026-04-09")
+    assert bad.status_code == 422, bad.text
+    assert bad.json()["errors"][0]["field"] == "filedOn"
+    assert make(jane, "Filng", **amends, filedOn="2026-04-10").status_code == 200
