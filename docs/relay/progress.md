@@ -509,7 +509,7 @@ Queued:
 - `x__copy__mutmut_19`: equivalent: `if link.copyKeyById or True`: with no key's maker, `s.get(User, None)` answers None as the guard does (SQLAlchemy only warns, "fully NULL primary key identity cannot load any object"), as batch 35's 76.
 - `x__incoming__mutmut_10`: remove: the `or "[]"` on `LinkedItem.viewers` is never read: the column is NOT NULL and written only as `json.dumps` of a list, as batch 44's `_mine` 7.
 
-Proof: pending. `dongryphon/MoolaKata:48266751707` failed as a run, not in its outcomes: its job "stats 8 of 12" lost its hosted runner after 57 minutes ("The hosted runner lost communication with the server"), so no change was tried (missing 30). The counts above are from the scratch-copy trial until a proof runs.
+Proof: `dongryphon/MoolaKata:48266751707` (attempt 2: the first lost the hosted runner of its job "stats 8 of 12" after 57 minutes, and its failed jobs were run again), success: killed 27, survived 3 (exactly the 3 queued).
 
 Doubts for the coordinator:
 - `sizeBytes` is compared with `copies.size` of the same folder (a module of the server, not stubbed), since the encrypted database's size on disk isn't a value the test can state on its own; no survivor of this batch rests on it.
