@@ -232,3 +232,19 @@ def test_only_its_owner_changes_a_live_tag_even_read_as_the_server(server):
                 tag_routes._editable(ctx, tag_id)
             assert (refused.value.status, refused.value.code, refused.value.detail) == (
                 404, "not-found", "Not found")  # fmt: skip
+
+
+@pytest.mark.xfail(
+    strict=True, reason="mutation bug: a renamed tag's save answer says uses 0 (#850)"
+)
+def test_a_renamed_tags_save_answer_counts_what_carries_it(server):
+    """S12.18.12: the save's answer for a renamed tag carries its uses as the tag list counts
+    them, not 0."""
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    own = new_account(jane)
+    t = make(jane, "Txn", accountId=own["id"], date="2026-09-01", amount="-4.00", tags=["work"])
+    assert t.status_code == 200, t.text
+    assert make(jane, "Rule", payeeMatch="blue bottle", tags=["work"]).status_code == 200
+    [work] = _tags(jane)
+    assert saved(change(jane, "Tag", work, name="office"))["uses"] == 2
