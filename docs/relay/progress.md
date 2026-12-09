@@ -805,3 +805,38 @@ Proof: none run (notes 44). A scratch-copy trial (unchanged copy passes, a broke
 Doubts for the coordinator:
 1. `ensure_categories` runs in the `server` fixture, so a change to it that raised would fail every test; none of the eight does (they survived the run), and each is killed by the new test's assertions.
 2. Notes 36: no walk decision changes what this lane's earlier tests state, so nothing restated.
+
+## Batch 47
+
+`moolakata/store/repos/ledger.py` `match_transfer` (12) and `latest_activity` (2), from the changes that stopped on memory or time, run one per job (pguerrant 48338439780); the module's code is the same on the branch.
+
+Files (new, one per function, notes 42): `web/server/tests/test_repos_ledger_match_transfer.py` (a $1.00 coming in linked to the $1.00 that went out, both ways; a half already linked not linked again though another would match; the other half four days before matched, a fifth-day one not; the same amount the other way left unlinked when it is a trade, another user's, in a deleted account or deleted itself), `test_repos_ledger_latest_activity.py` (an account's newest live transaction's `updatedAt`, a later deleted one not counted, another account's only when asked about, an account without transactions absent). No stubs; records and the second user by hand in the `unscoped` session. Both files run in about 2 s on two workers.
+
+Counts (14): killed 9 (local), standing 0, queued 5, bug 0, still left 0.
+
+Killed (local) (9), all under "proof pending: memory" below: `match_transfer` 2, 4, 18, 19, 20, 23, 39; `latest_activity` 7, 8.
+
+Queued (5):
+- `x_match_transfer__mutmut_30`: equivalent: `.join(Account)` without its condition is joined on the one foreign key from Transaction to Account, `accountId`, the same condition.
+- `x_match_transfer__mutmut_21`: equivalent: `transfers.best` takes only `transfers.candidates`, which repeats `o.accountId != t.accountId`, so a row of the same account the query lets through is never matched.
+- `x_match_transfer__mutmut_22`: equivalent: as 21 (`candidates` repeats `o.transferId is None`).
+- `x_match_transfer__mutmut_24`: equivalent: as 21 (`candidates` repeats `o.amount == -t.amount`).
+- `x_match_transfer__mutmut_25`: equivalent: as 21 (`candidates` repeats the window, `abs(days) <= DAYS`, the same bound as `transfers.window`).
+
+Proof pending: memory (9; notes 44):
+moolakata.store.repos.ledger.x_match_transfer__mutmut_2
+moolakata.store.repos.ledger.x_match_transfer__mutmut_4
+moolakata.store.repos.ledger.x_match_transfer__mutmut_18
+moolakata.store.repos.ledger.x_match_transfer__mutmut_19
+moolakata.store.repos.ledger.x_match_transfer__mutmut_20
+moolakata.store.repos.ledger.x_match_transfer__mutmut_23
+moolakata.store.repos.ledger.x_match_transfer__mutmut_39
+moolakata.store.repos.ledger.x_latest_activity__mutmut_7
+moolakata.store.repos.ledger.x_latest_activity__mutmut_8
+
+Proof: none run (notes 44). A scratch-copy trial (unchanged copy passes, a broken copy fails) with every `test_repos_ledger_*.py` file showed the 9 killed and the 5 queued surviving.
+
+Doubts for the coordinator:
+1. `match_transfer` 21, 22, 24, 25: the query's filters and `transfers.candidates` state the same conditions, so no row tells either copy apart through `match_transfer`. Notes 22 keeps a second guard and tests it directly with a hand-made row, but here no hand-made row reaches one copy without the other; a direct test would have to watch the query's rows (a spy on `transfers.best`, an internal). I queued them `equivalent:`; if notes 22 is read to cover them, the spy test kills all four.
+2. `latest_activity`'s docstring says "its newest import or transaction", but it reads transactions only; the test pins what the code does (an import alone moves nothing). Owner's call whether an import with nothing added should count (S12.2.2's "when it was last updated").
+3. Notes 36: no walk decision changes what this lane's earlier tests state, so nothing restated.
