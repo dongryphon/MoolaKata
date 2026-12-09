@@ -183,3 +183,40 @@ Doubts:
 1. The dialog test leaves out the Admins row instead of becoming the strict xfail note 33(a) names. Making the whole test xfail would have lost its kills from batch 22: under a strict xfail a mutant that also fails still passes. So the Admins rule has its own small xfail test, and once #840 is fixed the filter in the dialog test can go.
 2. The #755 xfail test pins only the status (422) and the field (`includeReceipts`), not a code or words, since the refusal's code isn't decided. Lane 14 used `not-of-kind` with words for each kind of record.
 3. The scratch folder of this session is shared with other lanes' agents. My first trial's copy was overwritten mid-run by another agent's `trial.py`, and that run is discarded. The trial that counts ran in a lane-specific folder.
+
+## Batch 24
+
+Files: `web/server/tests/test_sharing.py`. `sharing.py` is the same at 849031dd and MojoKata main 45edfe7c (note 25: nothing stale).
+
+Why 327 survived: `_share_kind` runs only at import, in the module's loop over the shareable kinds. It builds each kind's record models and the save functions (`create`, `editable`, `current`, `update`, `delete`, `read`) as closures, and mutmut's workers fork after that import. So no test ever ran a changed `_share_kind`. I didn't mark it as import-time code: it's a plain function a test can call (as lane 19 did for the settings factories). An autouse fixture, `_share_kinds_built_here`, builds every share kind again in each test of the file and puts it in the save's `KINDS` in place of the import's. `monkeypatch.setitem` puts the import's kinds back after the test. With that fixture, every test in the file saves through kinds whose code a run can change. The fixture alone killed 278 (first proof).
+
+Tests added for what was left:
+- `test_more_sent_to_a_linked_server_needs_the_password_again`: S13.7.2. Sessions are aged by `conftest.stale`, a hand-made `authAt`.
+- `test_a_linked_persons_grant_keeps_include_receipts_as_saved`
+- `test_a_grant_changed_or_taken_away_is_told_to_whoever_it_reached`: `server.events.publish` is replaced by a stand-in that records each call, as in batch 23.
+- `test_a_grant_given_changed_and_taken_away_is_each_in_activity`
+- `test_a_grant_records_who_made_it_and_who_took_it_away`: the who-columns, note 13a.
+- `test_each_share_kinds_record_is_in_the_contract_with_its_items_prefix`: calls `contract._saved` directly (note 2). S17.3.9.2: each kind's `<Table>Record` name, `x-entity`, its item's `x-prefix` and the description.
+- `test_taking_a_share_away_drops_only_the_tags_of_whoever_no_longer_reaches_it`
+
+`test_a_grant_names_one_active_user_or_group_once` now also refuses a user granted twice (at `userId`). It pins the 404's code and words for a removed grant and for one never made.
+
+From batch 23's ruling 2, the #755 xfail test now asserts the code `not-of-kind`. Note 36: no other test this lane wrote states behaviour #838–#842 or #755 changes. The dialog test was restated in batch 23.
+
+Counts: killed 319, standing 0, queued 8, bug 0, still left 0 (327).
+
+Queued:
+- `x__share_kind__mutmut_77`: remove: `_reaches` never reads its `receipts` parameter, so `create`'s `body.includeReceipts` there can go. Whether the password is asked again turns only on the grantee being a linked server's user. `update` calls it only when Include receipts is turned on.
+- `x__share_kind__mutmut_203`: remove: as 77, `update`'s `True` (None).
+- `x__share_kind__mutmut_207`: remove: as 203, False.
+- `x__share_kind__mutmut_112`: remove: `_told` never reads its `item_id` parameter (who is told turns on the kind and the grantee), so `create`'s `body.targetId` there can go.
+- `x__share_kind__mutmut_228`: remove: as 112, `update`'s `row.targetId`.
+- `x__share_kind__mutmut_284`: remove: as 112, `delete`'s `row.targetId`.
+- `x__share_kind__mutmut_161`: equivalent: `current` never reads its `ctx`. The parameter is `save.Kind`'s `current` signature, so it can't be removed (as batch 18's `x__setting_read__mutmut_11`). Here it is `update`'s `current(None, row)`.
+- `x__share_kind__mutmut_321`: equivalent: as 161, `read`'s `current(None, ...)`.
+
+Proofs: dongryphon/MoolaKata:48249284834 (all 327 names, with the fixture only): killed 278, survived 42, no tests 7. dongryphon/MoolaKata:48253943500 (those 49, with the tests above): killed 41, survived 8 (the 8 queued above). Before the second proof, a scratch-copy trial of the riskiest ones (7, 11, 15, 16, 20, 24, 88, 95, 199, 200, 247) killed them all.
+
+Doubts:
+1. The fixture is autouse for the whole of `test_sharing.py`. It costs about a millisecond a test, but it means every test there runs a kind built in the test, not the one the app uses. The kinds are the same code, built the same way. If the owner would rather keep `_share_kind`'s inner functions out of a closure, they could move to module level, taking `kind` and `entity`. Then no fixture is needed, and nothing is lost to import.
+2. `x__share_kind__mutmut_199` is killed only because a save sending a linked grant's Include receipts off, unchanged, still runs `update` (and, under the change, asks for the password again). The dialog never sends an unchanged grant, so that test step is a save the UI doesn't make. The rule it states ("only turning Include receipts on asks again") is the code's own comment's.
