@@ -356,3 +356,46 @@ Doubts for the coordinator:
 - 41 to 50: settled `equivalent:` by notes 18 (HTTP is the judge of a header name's case). Batch 42's test read the call's headers from the plain dict with exact case, which would have killed 45, 46, 49 and 50 by being stricter than HTTP; it now reads them as the receiver does.
 - `asked_of` 17: a missing key gives the empty key's fingerprint, an unreadable one "" (the `except ValueError`). If the owner wants one rule ("a call whose key can't be read answers no caller", ""), it is `shape:` and a test can pin it then.
 - #839 item 6 (a linked document's meta drops `amount`, `documentId` and `transactionId`): batches 38 and 39's tests still pin those keys in `meta` (`transactionId`, `documentId`, `amount`); the area PR that drops them needs those assertions changed. I didn't change or xfail them here, as notes 33 named only item 8 for this lane.
+
+## Batch 44
+
+`signing.verify_request` (20), `linked._mine` (2), `linked._chosen` (6) and `linked._colours` (5). Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25). Also the coordinator's ruling on batch 43's doubt 3 (#839 item 6), below.
+
+Files: `web/server/tests/test_signing_refusals.py` (new: `verify_request`'s refusals; `test_link_parts.py` is shared, notes 15); `web/server/tests/test_linked_households.py` (new: ui/linked.py had no file of this lane's; `test_copies.py` is lane 18's); `web/server/tests/test_link_serve.py` (batches 38 and 39's file tests, below).
+
+Counts (33): killed 23, standing 2, queued 8, bug 0, still left 0.
+
+Killed: by `test_a_calls_time_may_be_off_by_a_minute_and_not_more_by_the_receivers_clock` (60 seconds either way taken, 61 refused, with the receiver's clock given as `now`, far from the real time; the refusal's words; `verify_request` 56, 59, 61, 66, 67, 68), `test_a_call_signed_by_another_key_than_it_names_is_refused` (93, 98, 99, 100), `test_a_nonce_is_refused_again_from_its_key_and_taken_from_another` (the same nonce from a second key taken, from the first again refused, in its words; 102, 113, 114) and `test_each_household_counts_your_items_in_your_colour_the_next_free_one_until_you_choose` (seven hand-made active links by id, Jane named by two items of the first and one of each other, John by one of the first two; Jane's chosen amber for the third, made through the save: each household's colour, its chosen record's id and version, and its count; the palette's six, then the first again; `_mine` 10, `_chosen` 3, 4, 8, 9, `_colours` 13, 15, 16, 18, 19). Calls' headers are signed over the text link-protocol.md §3.1 names, built in the test, and read through starlette's `Headers`; nothing stubbed. Tried first on a scratch copy (notes 1, 30; the unchanged copy passed, a broken one failed): these 23 failed, the 10 below passed.
+
+Standing:
+- `x__chosen__mutmut_5`: standing: filter: `LinkColour.userId == user_id` dropped: LinkColour is per-user (schema.md §7), so the caller's session (`db.read(user=c.id)`) sees only their own choices.
+- `x__chosen__mutmut_6`: standing: filter: `LinkColour.deleted == false()` dropped: the access view holds only live rows.
+
+Queued:
+- `x_verify_request__mutmut_16`: equivalent: `scheme.lower("KEY")` lower-cases the whole name: the same string as `scheme.lower("key")`.
+- `x_verify_request__mutmut_22`: equivalent: the same, `"TIME"`.
+- `x_verify_request__mutmut_27`: equivalent: the same, `"NONCE"`.
+- `x_verify_request__mutmut_33`: equivalent: the same, `"SIGNATURE"`.
+- `x_verify_request__mutmut_44`: mark: the shortest nonce taken (8 characters; 9 here), a bound no requirement or protocol doc names (notes 14): §3.1 names 16 random bytes, 22 characters, and `test_link_parts.py` already refuses 7.
+- `x_verify_request__mutmut_45`: mark: the same, `8 <`.
+- `x_verify_request__mutmut_46`: mark: the longest nonce taken (64; 63 here), the same; 65 is already refused.
+- `x__mine__mutmut_7`: remove: the `or "[]"` on `LinkedItem.viewers` is never read: the column is NOT NULL, written only as `json.dumps` of a list, and the access view `json_each`es it, so an empty value can't reach `_mine` through the caller's session.
+
+#839 item 6 (coordinator's ruling on batch 43): the two file tests compare each file only as far as they state it (`_stated`: each stated key of the file and of its meta, so a missing or renamed stated key still fails); a document's meta is stated as date, payee and text, and `test_a_tax_books_document_file_crosses_with_no_amount_document_or_transaction` (xfail strict, "walk: ... (#839)") states it holds nothing else. The changes those keys' code killed become remove: (the area PR removes the code), counted under batch 39 (its count becomes killed 24, queued 16):
+- `x_document_files__mutmut_54`: remove: the meta's `amount` key (#839 item 6); renamed "XXamountXX".
+- `x_document_files__mutmut_55`: remove: the same, "AMOUNT".
+- `x_document_files__mutmut_62`: remove: the meta's `transactionId` key (#839 item 6); renamed "XXtransactionIdXX".
+- `x_document_files__mutmut_63`: remove: the same, "transactionid".
+- `x_document_files__mutmut_64`: remove: the same, "TRANSACTIONID".
+- `x_document_files__mutmut_65`: remove: the meta's `documentId` key (#839 item 6); renamed "XXdocumentIdXX".
+- `x_document_files__mutmut_66`: remove: the same, "documentid".
+- `x_document_files__mutmut_67`: remove: the same, "DOCUMENTID".
+
+The same projection also fixes batch 40's first commit: popping `contentType` left a renamed key ("XXcontentTypeXX") in the file, so the tests still killed batch 38's 55 to 57 and batch 39's 33 to 35, queued `remove:` under #829. Now they survive, as queued. An account's receipt keeps its `amount` and `transactionId` (the linked screen shows the amount; item 6 names a document's meta), so batch 38's test still states them. Tried on a scratch copy: of batch 38's `receipt_files` survivors only 55 to 57 pass; of batch 39's `document_files`, only 11, 33 to 35 and the eight above.
+
+Proof: `dongryphon/MoolaKata:48248097471`, success, over the batch's 33 names and the 14 file-key changes above (`document_files` 33 to 35, 54, 55, 62 to 67; `receipt_files` 55 to 57): killed 23, survived 24 (exactly the batch's 10 standing and queued, and the 14).
+
+Doubts for the coordinator:
+- 44 to 46 (the nonce's 8-to-64-character bounds) queued `mark:` under notes 14, as no doc names them; `test_link_parts.py` already pins 7 and 65 refused. If the owner reads the bounds as a rule, a test taking 8 and 64 kills all three (and link-protocol.md §3.1 could name them).
+- `households` lists the links in the order the store returns them (no `order_by`), a listing left to row order (notes 16a; #778). The test compares by link id; I didn't xfail an order no requirement names.
+- `_colours` reads chosen colours without `LinkColour.deleted == false()` (unlike `_chosen`); in the caller's session the access view hides deleted ones, so nothing differs today. Not this batch's survivor.
