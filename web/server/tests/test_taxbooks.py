@@ -789,3 +789,100 @@ def test_an_amended_return_filed_before_its_original_is_refused_at_its_filing_da
     assert bad.status_code == 422, bad.text
     assert bad.json()["errors"][0]["field"] == "filedOn"
     assert make(jane, "Filng", **amends, filedOn="2026-04-10").status_code == 200
+
+
+def test_a_new_books_refusals_name_their_field_code_and_words(server, couple):
+    # S8.14.1: a book is of a recent tax year, ten years back to next year; its maker is one of
+    # its filers, a second filer is their spouse, and a filer is on one book a year.
+    jane, _, a_id, b_id = couple
+    make_user(server, "bart", sex="male")
+    c_id = sign_in(server, "bart").get("/ui/api/session").json()["user"]["id"]
+
+    def refused(year, filers):
+        r = make(jane, "TaxBk", year=year, filers=filers)
+        assert r.status_code == 422, r.text
+        e = r.json()["errors"][0]
+        return e["field"], e["code"], e["message"]
+
+    recent = ("year", "year-invalid", "A recent tax year.")
+    assert refused(2015, [a_id]) == recent  # the clock reads 2026
+    assert refused(2028, [a_id]) == recent
+    assert [book(jane, y, [a_id])["year"] for y in (2016, 2027)] == [2016, 2027]
+    assert refused(2026, [b_id]) == ("filers", "filers-invalid", "You are one of the filers.")
+    assert refused(2026, [a_id, c_id]) == (
+        "filers",
+        "not-married",
+        "Two filers file together only if married on the last day of the year.",
+    )
+    assert refused(2027, [a_id]) == (
+        "filers",
+        "filer-has-a-book",
+        "You're a filer on 2027's tax book.",
+    )
+
+
+def test_a_new_book_keeps_its_magi_and_records_its_making_by_its_maker(server, couple):
+    # S8.6: the modified AGI typed when the book is made is the book's; S14.6: Activity tells
+    # its owner who made it.
+    from sqlalchemy import select
+
+    from moolakata.store.entities.core import Activity
+
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id], magi="85000")
+    assert jane.get(f"/ui/api/tax-books/{b['id']}").json()["magi"] == "85000.00"
+    with server.db.read(unscoped="test: the book's activity") as s:
+        made = s.scalars(select(Activity).where(Activity.subjectId == b["id"])).all()
+        assert [(e.kind, e.actorId, e.subjectKind, e.ownerId) for e in made] == [
+            ("tax-book.created", a_id, "tax-book", a_id)
+        ]
+
+
+def _ticking(monkeypatch):
+    """A clock a microsecond on at each reading: one instant for a save is the code's choice,
+    not a frozen clock's."""
+    ticks = iter(T0 + dt.timedelta(hours=1, microseconds=i) for i in range(10**6))
+    monkeypatch.setattr(clock, "now", lambda: next(ticks))
+
+
+def _made_from_last_year(server, couple, monkeypatch):
+    """Jane's 2026 book made, under a ticking clock, from her 2025 one, which leaves out her
+    brokerage: the new book, its filer and its copied account rows, as stored."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.taxes import TaxBook, TaxBookAccount, TaxBookFiler
+
+    jane, _, a_id, _ = couple
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    last = book(jane, 2025, [a_id])
+    saved(create(jane, "TxBkA", bookId=last["id"], accountId=brk["id"], counted=False))
+    _ticking(monkeypatch)
+    b = book(jane, 2026, [a_id], fromLastYear=True)
+    monkeypatch.setattr(clock, "now", lambda: T0)
+    with server.db.read(unscoped="test: the new book's rows") as s:
+        new = s.get(TaxBook, b["id"])
+        (filer,) = s.scalars(select(TaxBookFiler).where(TaxBookFiler.bookId == b["id"])).all()
+        rows = s.scalars(select(TaxBookAccount).where(TaxBookAccount.bookId == b["id"])).all()
+        assert [(r.accountId, r.counted) for r in rows] == [(brk["id"], False)]
+        return new.createdAt, filer, rows
+
+
+def test_a_new_books_filers_and_what_it_copies_from_last_year_carry_one_moment(
+    server, couple, monkeypatch
+):
+    # One save, one instant: its maker's filer row is made and accepted, and last year's
+    # accounts left out are copied, in the save's one moment (S8.14.1, S8.14.4).
+    _, filer, rows = _made_from_last_year(server, couple, monkeypatch)
+    assert filer.createdAt > T0
+    assert {filer.createdAt, filer.acceptedAt, *(r.createdAt for r in rows)} == {filer.createdAt}
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: a new book's own row is stamped before the moment its filers and"
+    " copied rows carry",
+)
+def test_a_new_book_is_made_in_the_moment_its_filers_are(server, couple, monkeypatch):
+    # One save, one instant: the book itself carries the moment its rows do.
+    made, filer, _ = _made_from_last_year(server, couple, monkeypatch)
+    assert made == filer.createdAt
