@@ -265,9 +265,15 @@ def test_a_grant_names_one_active_user_or_group_once(server, admin_client):
              "It is shared with them: change what it allows.")  # fmt: skip
     _refused(change(c["jane"], "AcShr", first, groupId=None, userId=u["bart"].id), 422,
              "userId", "share-fixed", "A grant stays with its item and its grantee.")  # fmt: skip
+    johns = saved(create(c["jane"], "AcShr", **grant, userId=u["john"].id))
+    _refused(create(c["jane"], "AcShr", **grant, userId=u["john"].id), 409, "userId", "shared",
+             "It is shared with them: change what it allows.")  # fmt: skip
     saved(remove(c["jane"], "AcShr", first))
-    r = change(c["jane"], "AcShr", {**first, "version": first["version"] + 1}, allow="write")
-    assert r.status_code == 404
+    gone = {**first, "version": first["version"] + 1}
+    _refused(change(c["jane"], "AcShr", gone, allow="write"), 404, None, "not-found", "Not found")
+    never = {**johns, "id": new_id("AcShr")}  # a grant never made
+    _refused(change(c["jane"], "AcShr", never, allow="write"), 404, None, "not-found",
+             "Not found")  # fmt: skip
 
 
 def test_a_grant_to_a_linked_server_is_read_only_and_needs_its_link_live(server):
@@ -572,3 +578,143 @@ def test_a_share_someone_else_gave_stays_in_the_owners_activity_once_the_item_is
     saved(remove(c["jane"], "Persn", ruth))
     texts = [x["text"] for x in c["jane"].get("/ui/api/activity").json()["items"]]
     assert "Ada Admin shared something with John (read)" in texts
+
+
+def test_more_sent_to_a_linked_server_needs_the_password_again(server):
+    """S13.7.2, S11.5.1: a grant to a linked server's person, or Include receipts turned on in
+    one, needs the password given in the last 10 minutes; a grant to a local user, or one to
+    a linked person changed with Include receipts left off, doesn't."""
+    from conftest import stale
+
+    u, c = setup(server)
+    a = new_account(c["jane"])
+    ann, _ = _linked_user(server, "Ann")
+    bea, _ = _linked_user(server, "Bea")
+    beas = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=bea, allow="read"))
+    stale(server)
+    again = (403, None, "reauth-required", "Enter your password again to do this.")
+    _refused(create(c["jane"], "AcShr", targetId=a["id"], userId=ann, allow="read"), *again)
+    saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id, allow="read"))
+    beas = saved(change(c["jane"], "AcShr", beas, includeReceipts=False))
+    _refused(change(c["jane"], "AcShr", beas, includeReceipts=True), *again)
+
+
+def test_a_linked_persons_grant_keeps_include_receipts_as_saved(server):
+    """S11.5.1: Include receipts on a grant to a linked server's person is kept as saved:
+    made on, turned off, turned on again; the dialog shows it on the person and their server."""
+    _, c = setup(server)
+    a = new_account(c["jane"])
+    ann, _ = _linked_user(server, "Ann")
+
+    def shown():
+        v = c["jane"].get(f"/ui/api/shares/account/{a['id']}").json()
+        (server_,) = v["links"]
+        return server_["includeReceipts"], server_["users"][0]["includeReceipts"]
+
+    g = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=ann, allow="read",
+                     includeReceipts=True))  # fmt: skip
+    assert g["includeReceipts"] is True and shown() == (True, True)
+    g = saved(change(c["jane"], "AcShr", g, includeReceipts=False))
+    assert g["includeReceipts"] is False and shown() == (False, False)
+    g = saved(change(c["jane"], "AcShr", g, includeReceipts=True))
+    assert g["includeReceipts"] is True and shown() == (True, True)
+
+
+def test_a_grant_changed_or_taken_away_is_told_to_whoever_it_reached(server, admin_client,
+                                                                     monkeypatch):  # fmt: skip
+    """S12.6: a grant changed tells its user, and one taken away tells its group's members,
+    once the save has committed."""
+    u, c = setup(server)
+    hh = make(admin_client, "Group", name="Household", memberIds=[u["bart"].id]).json()
+    a = new_account(c["jane"])
+    johns = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id,
+                         allow="read"))  # fmt: skip
+    hhs = saved(create(c["jane"], "AcShr", targetId=a["id"], groupId=hh["id"], allow="read"))
+    told = []
+    monkeypatch.setattr(server.events, "publish",
+                        lambda kind, data=None, users=None, **_: told.append(
+                            (kind, data, None if users is None else set(users))))  # fmt: skip
+    saved(change(c["jane"], "AcShr", johns, allow="write"))
+    saved(remove(c["jane"], "AcShr", hhs))
+    assert [t for t in told if t[0] != "saved"] == [
+        ("share", {"kind": "account"}, {u["john"].id}),
+        ("share", {"kind": "account"}, {u["bart"].id}),
+    ]
+
+
+def test_a_grant_given_changed_and_taken_away_is_each_in_activity(server):
+    """S10.8: Activity says what a grant allows when it is given and when that changes, and
+    when it is taken away."""
+    u, c = setup(server)
+    a = new_account(c["jane"], name="Joint checking")
+    g = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id, allow="read"))
+    g = saved(change(c["jane"], "AcShr", g, allow="write"))
+    saved(remove(c["jane"], "AcShr", g))
+    texts = [x["text"] for x in c["jane"].get("/ui/api/activity").json()["items"]]
+    assert texts[:3] == [
+        "Jane stopped sharing Joint checking with John",
+        "Jane changed John's access to Joint checking (write)",
+        "Jane shared Joint checking with John (read)",
+    ]
+
+
+def test_a_grant_records_who_made_it_and_who_took_it_away(server):
+    """schema.md's who-columns: a grant keeps who made it, and who took it away."""
+    from moolakata.store.entities.sharing import SHARE_ENTITIES
+
+    u, c = setup(server)
+    a = new_account(c["jane"])
+    g = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id, allow="read"))
+    with server.db.read(unscoped="test") as s:
+        assert s.get(SHARE_ENTITIES["account"], g["id"]).createdById == u["jane"].id
+    saved(remove(c["jane"], "AcShr", g))
+    with server.db.read(unscoped="test") as s:
+        row = s.get(SHARE_ENTITIES["account"], g["id"])
+        assert (row.deleted, row.deletedById) == (True, u["jane"].id)
+
+
+def test_each_share_kinds_record_is_in_the_contract_with_its_items_prefix():
+    """S17.3.9.2: each shareable kind's grant is a record of the save the browser's drafts
+    type from the contract: named for its table, marked with its prefix, described as a grant,
+    its item an id of that kind's table."""
+    from moolakata import contract
+    from moolakata.ui.sharing import ShareFields
+
+    doc: dict = {}
+    contract._saved(doc)
+    schemas = doc["components"]["schemas"]
+    got = {name: (x["x-entity"], x["properties"]["targetId"]["x-prefix"], x["description"])
+           for name, x in schemas.items() if name.endswith("ShareRecord")}  # fmt: skip
+    d = ShareFields.__doc__
+    assert got == {
+        "AccountShareRecord": ("AcShr", "Acct", d),
+        "BudgetShareRecord": ("BdShr", "Bdgt", d),
+        "GiftPlanShareRecord": ("GpShr", "GfPln", d),
+        "GivingPlanShareRecord": ("GvShr", "GvPln", d),
+        "PersonShareRecord": ("PnShr", "Persn", d),
+        "PortfolioShareRecord": ("PfShr", "Portf", d),
+        "ProjectionShareRecord": ("PjShr", "Prjct", d),
+        "TaxBookShareRecord": ("TbShr", "TaxBk", d),
+    }
+
+
+def test_taking_a_share_away_drops_only_the_tags_of_whoever_no_longer_reaches_it(
+    server, admin_client
+):
+    """S10.4: John's share taken away drops his tags on the account; Bart, who still reaches
+    it through his group, and Jane, its owner, keep theirs."""
+    u, c = setup(server)
+    hh = make(admin_client, "Group", name="Household", memberIds=[u["bart"].id]).json()
+    a = new_account(c["jane"])
+    t = add(c["jane"], a["id"], "-5.00", payee="Shop")
+    johns = saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id,
+                         allow="write"))  # fmt: skip
+    saved(create(c["jane"], "AcShr", targetId=a["id"], groupId=hh["id"], allow="write"))
+    for who in ("jane", "john", "bart"):
+        t = c[who].get(f"/ui/api/transactions/{t['id']}").json()
+        saved(change(c[who], "Txn", t, tagIds={"add": [tag(c[who], who)], "remove": []}))
+    saved(remove(c["jane"], "AcShr", johns))
+    saved(create(c["jane"], "AcShr", targetId=a["id"], userId=u["john"].id, allow="read"))
+    tags = {w: c[w].get(f"/ui/api/transactions/{t['id']}").json()["tags"]
+            for w in ("jane", "john", "bart")}  # fmt: skip
+    assert tags == {"jane": ["jane"], "john": [], "bart": ["bart"]}
