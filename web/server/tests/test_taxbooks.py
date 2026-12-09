@@ -1341,3 +1341,60 @@ def test_a_book_account_change_taken_off_or_never_made_is_not_found(couple):
             "Not found",
             record["id"],
         )
+
+
+def test_a_dependents_refusals_name_their_field_code_and_words(couple):
+    # S8.14.5.1: a dependent is claimed as a qualifying child or relative, lived with the filers
+    # 0 to 12 months, is one of the household's people who isn't a filer, is on the book once,
+    # and has only accounts the book counts. Every refusal is shown at once, each at its field
+    # (R3.7).
+    jane, _, a_id, _ = couple
+    pa = jane.get("/ui/api/profile").json()["personId"]
+    kid = person(jane, "Bart Doe", "male", birthYear=2012)
+    gran = person(jane, "Candace Doe", birthYear=1950)
+    b = book(jane, 2026, [a_id])
+
+    def refused(who, **kw):
+        r = dependent(jane, b["id"], who, **kw)
+        assert r.status_code == 422, r.text
+        return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+    claimed = ("claimedAs", "claimed-as-invalid", "Qualifying child or relative.")
+    months = ("months", "months-invalid", "From 0 to 12.")
+    assert refused(kid, claimedAs="dependent") == [claimed]
+    assert refused(kid, months=-1) == [months]
+    assert refused(kid, months=13) == [months]
+    assert refused(kid, claimedAs="dependent", months=13) == [claimed, months]
+    assert refused(pa) == [("personId", "dependent-filer", "A filer isn't their own dependent.")]
+    assert refused(kid, accountIds=[new_id("Acct")]) == [
+        ("accountIds", "account-not-counted", "Accounts this book counts.")
+    ]
+
+    # On each bound, kept: a relative who never lived with them, a child all year.
+    for who, claim, n in ((gran, "qualifying relative", 0), (kid, "qualifying child", 12)):
+        r = dependent(jane, b["id"], who, claimedAs=claim, months=n)
+        assert r.status_code == 200, r.text
+        assert r.json()["months"] == n
+    assert refused(kid) == [("personId", "dependent-twice", "Already a dependent in this book.")]
+
+
+def test_a_refused_dependents_problem_is_its_first_refusals_code_and_words():
+    # The problem a dependent's refusals raise carries the first one's code and words, for a
+    # caller that reads them (`errors.refuse_all`'s rule); the checks of the claim and months
+    # read nothing stored, so plain values reach them.
+    from moolakata.errors import Problem
+    from moolakata.ui.taxes import DependentIn, _dependent_values
+
+    def problem(**kw):
+        with pytest.raises(Problem) as no:
+            _dependent_values(None, None, None, DependentIn(personId="Persn_x", **kw), None)
+        p = no.value
+        return p.status, p.code, p.detail, [e.field for e in p.errors]
+
+    assert problem(claimedAs="dependent", months=13) == (
+        422,
+        "claimed-as-invalid",
+        "Qualifying child or relative.",
+        ["claimedAs", "months"],
+    )
+    assert problem(months=13) == (422, "months-invalid", "From 0 to 12.", ["months"])
