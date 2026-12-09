@@ -658,3 +658,29 @@ Queued (4):
 Proof: `dongryphon/MoolaKata:48347530297`: killed 33, survived 4 (the four queued). A scratch-copy trial (unchanged copy passes, a broken copy fails) showed the same.
 
 Doubts for the coordinator: none.
+
+## Batch 39
+
+`moolakata/store/repos/ledger.py` `_apply_import` (87), from the fresh runs at 242f5840 (pguerrant 47450032123, job store.n-3, and 48238275503, jobs store.n-3.r1-1..7); the module's code is the same on the branch (`git diff 242f5840 HEAD` empty for `repos/ledger.py`).
+
+Files (new, notes 42): `web/server/tests/test_repos_ledger_apply_import.py` (23 tests through `apply_import` with `ParsedFile`s built in the test: the file name kept to 200 characters; an exchange's "other" a coin, a brokerage's kept; only a CSV's "other" classed by its symbol; a security the file doesn't call an option no contract, whatever its ticker; a new instrument's name and CUSIP; the live row found beside a deleted one of the same id, whichever was kept first; a deleted stock trade not one imported before; a typed transfer half only a live typed one, taking the file's id; deleted rows counted matched and the file read on; changed amounts counted and a running balance taken; a loan's row kept out by another import matched once; added rows made by the importer; an end left to settle by hand leaving the next settled; an end settled counted and made by the importer; a 2:1 split taking the held call to two at half the strike, its carrying rows by the importer; a ratio on a buy adjusting nothing; an OFX balance kept as "ofx" with its import; an account kept by snapshots holding the positions with no check (one deleted trade is none, another account's are not its); a traded account's checks labelled by symbol to 200 characters past an unknown security; transfers linked and counted; the Activity entry whole (notes 43); wash sales worked out again; shares moved offered as a pair). No stubs; records built by hand in the `unscoped` session or by earlier imports, options by the real `settle` and `adjust.with_split`, wash sales by `washes.recompute`, pairs by `bitcoin.transfers.propose`. The file runs whole in about 7 s on one worker, server setup included.
+
+Counts (87): killed 83, standing 0, queued 4, bug 0, still left 0.
+
+Killed (83): 22, 32–36, 39, 52, 56–66, 68, 73, 75, 80, 83, 89, 107, 108, 181, 184–187, 193, 199, 222, 223, 225, 236, 263, 264, 268, 283–288, 290, 299, 312, 320, 326, 327, 337, 340, 357, 359, 363, 367–369, 381–385, 389–393, 395–399, 401–404, 407, 411, 415 (the "XX…XX" changes of `"crypto"`, `"other"`, `"csv"`, the Activity kind, subject kind and detail keys differ for every real value, so not notes 13b).
+
+Also queued beside a kill (notes 3), not counted again:
+- `x__apply_import__mutmut_284`, `x__apply_import__mutmut_285`: shape: only a split row carries a ratio (`ofx.py`'s split reader; `parsed.from_json` takes one on any row), so a ratio on a buy, the one data telling these apart, is made by no reader; killed by a direct test of the rule that only a split takes the options with it.
+
+Queued (4):
+- `x__apply_import__mutmut_121`: remove: `_keeping`'s `but` (this is its only caller): the import being applied is new, and its rows left out are added only after `kept_out` is counted, so it keeps none then and leaving it in changes nothing; the filter could go.
+- `x__apply_import__mutmut_138`: shape: `instruments` is keyed by the file's security keys, so `.get(None)` is None as the `else` is; only a security keyed "" with a row naming "" tells them apart, which `parsed.from_json` lets through and no reader makes. Refusing an empty key there would make it impossible.
+- `x__apply_import__mutmut_356`: remove: an instrument's symbol is never blank (`instrument()`, its only maker, names one by its symbol, CUSIP, name or "?"; the column is NOT NULL), so the label's `or inst.name or ""` is never reached.
+- `x__apply_import__mutmut_358`: remove: as 356 (the `""` after a blank symbol and name).
+
+Proof: `dongryphon/MoolaKata:48358281566`: killed 83, survived 4 (the four queued). A scratch-copy trial (unchanged copy passes, a broken copy fails) showed the 83 killed and the 4 queued surviving.
+
+Doubts for the coordinator:
+1. `x__apply_import__mutmut_39`: killed by pinning that the class the file gives decides (a security the file calls an equity stays one, no contract, though its ticker reads as an OCC one). Both readers class an OCC ticker an option themselves (`csvfile`, `ofx` through `occ_symbol`), so this is close to a shape no reader makes; if the owner would rather any OCC ticker became a contract, the test goes and 39 becomes `shape:`.
+2. `test_only_a_csv_s_unclassed_security_is_classed_by_its_symbol` pins that an OFX file's "other" stays "other" even with a fund-shaped symbol (FXAIX): the code's comment says only a CSV's shape is read. Owner's call if OFX's OTHERINFO should be guessed too (the test would change, and 60 and 64 with it).
+3. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
