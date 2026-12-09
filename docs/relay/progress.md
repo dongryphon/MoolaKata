@@ -513,3 +513,32 @@ Proof: `dongryphon/MoolaKata:48266751707` (attempt 2: the first lost the hosted 
 
 Doubts for the coordinator:
 - `sizeBytes` is compared with `copies.size` of the same folder (a module of the server, not stubbed), since the encrypted database's size on disk isn't a value the test can state on its own; no survivor of this batch rests on it.
+
+## Batch 48
+
+`links._sent` (21), of `ui/links.py`. Its code is the same at 849031dd and MojoKata main 45edfe7c (notes 25).
+
+Files: `web/server/tests/test_links_copy_and_incoming.py` (batch 47's file; `_directory` keeps the peer's users as remote users through `manage.apply_directory`, `_share` makes a Read share at a set time).
+
+Counts (21): killed 19, standing 0, queued 2, bug 0, still left 0.
+
+Killed: by `test_what_a_link_sends_is_one_entry_per_item_naming_its_live_people_there` (Settings ›
+Linked Servers' `outgoing` for one link: Bart, Lisa and Maggie kept from its directory, Maggie
+then removed there; Patty on another link; Jane and Bob here. Shares at set times: a deleted
+account to Bart first, then Checking to Bart, to Bob and, an hour later, to Lisa with receipts;
+Savings to Patty and to Bart later; Maggie's own account to her; a person no one owns, Abe, to
+Lisa last. The whole list: Checking once, owned by Jane, shared since Bart's share, naming Bart and
+Lisa, with receipts; Savings naming Bart alone, no receipts; Abe with no owner (""); nothing of
+Bob's, Patty's, Maggie's or the deleted account; `_sent` 5, 6, 25, 26, 35 to 37, 42 to 46, 49, 63
+to 66, 69, 70). Rows are hand-made in one transaction; nothing stubbed. Tried first on a scratch
+copy (notes 1, 30, 37; the unchanged copy passed, a broken one failed): these 19 failed, the 2
+below passed.
+
+Queued:
+- `x__sent__mutmut_41`: remove: the `None` default of `getattr(obj, "ownerId", None)` is never read: every kind `sharing.item` returns (account, portfolio, budget, projection, person, gift plan, giving plan, tax book) has `ownerId`, as batch 35's `shared_items` 37; `obj.ownerId` says the same (serve.py reads it so).
+- `x__sent__mutmut_47`: equivalent: `if owner_id or True`: an ownerless person's `s.get(User, None)` answers None as the guard does (SQLAlchemy only warns), as batch 35's 76 and batch 47's `_copy` 19.
+
+Proof: `dongryphon/MoolaKata:48283292432`, success: killed 19, survived 2 (exactly the 2 queued).
+
+Doubts for the coordinator:
+- `_sent`'s docstring (via `_outgoing`) says it lists what this server sends, but it lists more than `serve.shared_items` sends: a share with a remote user set inactive (serve takes only `User.active`), and a gift plan for one of that server's own people (never crosses, S7.8.5). Neither is a survivor of this batch (no code to change), so I wrote no test; if the owner reads S11.7's "what flows each way" as exactly what is sent, both are bugs for #839 and an xfail test each would state them.
