@@ -447,3 +447,41 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b14-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 30 counted killed were killed.
 - A reader adding an estimated payment to a filing is refused at `filingId` by the save's own check before `_payment_create` reaches `_own_filing`. That `_own_filing` call is then a second guard (notes 22). None of its changes was in this batch, so nothing is listed for it.
+
+## Batch 15
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale. No function of the batch is an every-test one (notes 28, 38), so all 40 went in the proof.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_a_document_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one`: as batch 14's filing test, for documents. A reader (S10.3) changes or removes one and gets 403 `read-only`; one taken off, or never made, gets 404 `not-found` "Not found", each with the record's id.
+- `test_a_filing_stays_in_its_book_and_never_amends_itself`: a change moving a filing to another book, and one making it amend itself, each by its field, code and words.
+- `test_a_filing_changed_keeps_the_carried_figures_its_change_did_not_send`: a change sending only who prepared it keeps the figures carried to next year (the save merges the change onto `_filing_current`).
+- `test_a_federal_return_changed_into_an_amendment_settles_the_edits_made_anyway`: a federal return made as an original and then changed to amend the filed one settles the edit made anyway, with its how, moment and who (notes 13a).
+- `test_a_filings_change_asks_for_write_access_itself`: a direct test of `_filing_update` in a reader's session (notes 22: the save's `_own_filing` refuses the reader first), as batch 1's `_account_update` test.
+- `test_a_filing_taken_off_records_who_took_it_off`: `deletedById` (notes 13a).
+- `test_a_saved_filing_answers_with_its_own_live_documents`: the save's answer for a changed filing lists the live document filed with it, not one taken off.
+
+No stubs.
+
+Counts (40): killed 39, standing 0, queued 1, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__filing_current__mutmut_4` (line 1021, `f.carried or "{}"` → `or "XX{}XX"`): remove: the fallback is never used, as batch 9's `_filing`'s `_84`: `Filing.carried` is NOT NULL with `'{}'` its default, and every save writes `_carried_json` (at least `"{}"`).
+
+Killed:
+- `x__own_doc__mutmut_9`, `_10`, `_15` to `_19` (not found), `_24`, `_28` (a reader's change and removal).
+- `x__filing_create__mutmut_16` (a filing made with its result's payment: batch 8's `test_a_filings_label_and_its_results_payment_read_as_written`, which the round's records predate).
+- `x__filing_current__mutmut_3`, `_5` (the carried figures kept).
+- `x__filing_update__mutmut_3`, `_5`, `_9` to `_11`, `_14` to `_16` (filing-fixed), `_18`, `_20`, `_24` to `_26`, `_29` to `_31` (amends-itself); `_36`, `_40` (the direct test, notes 22, no line queued); `_44`, `_64` to `_66` (changed into an amendment).
+- `x__filing_delete__mutmut_1` (who took it off).
+- `x__filing_read__mutmut_10`, `_11`, `_12`, `_21` (the save's answer's documents).
+
+Each range takes only its survivors.
+
+Proof: `dongryphon/MoolaKata:48308852806`, killed 39, survived 1 (about 33 minutes). Every one counted killed shows killed; the 1 that survived is the 1 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b15-trial`, deleted after). The unchanged copy passed, and exactly the 39 counted killed failed. `x__filing_create__mutmut_16` survived my new tests alone and was killed by batch 8's test.
+- `_filing_update`'s `books.get(..., "write")` is a second guard behind `_own_filing` (the save's `editable`), as `_doc_update`'s second `_own_doc` call is behind `_doc_editable`; both are counted killed per notes 22.
