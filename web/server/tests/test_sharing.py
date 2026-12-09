@@ -7,6 +7,22 @@ from edits import share as shared
 from test_accounts import add, new_account
 
 
+@pytest.fixture(autouse=True)
+def _share_kinds_built_here(monkeypatch):
+    """Each shareable kind's save kind built again for the test, in place of the one its
+    import built (S13.8.11): `_share_kind` runs at import, so a change to it is in force only
+    in a kind a test builds itself. The save reads its kinds at each save; the import's are
+    put back after."""
+    from moolakata.store.entities.sharing import SHARE_ENTITIES
+    from moolakata.store.tables.shares import SHARES
+    from moolakata.ui import save, sharing
+
+    for kind, entity in SHARE_ENTITIES.items():
+        prefix = SHARES[kind].info["prefix"]
+        monkeypatch.setitem(save.KINDS, prefix, save.KINDS[prefix])
+        sharing._share_kind(kind, entity)
+
+
 def share(c, kind, item, users=None, groups=None, too=False):
     """Shared as the dialog shares it; the shares as read after, with how many accounts
     Share these accounts too shared."""
@@ -477,7 +493,9 @@ def test_include_receipts_on_a_share_to_a_local_user_or_a_group_is_refused_at_it
 
     def refused(r):
         assert r.status_code == 422, r.text
-        assert [e["field"] for e in r.json()["errors"]] == ["includeReceipts"]
+        assert [(e["field"], e["code"]) for e in r.json()["errors"]] == [
+            ("includeReceipts", "not-of-kind")
+        ]
 
     refused(create(c["jane"], "AcShr", **grant, userId=u["john"].id))
     refused(create(c["jane"], "AcShr", **grant, groupId=g["id"]))
