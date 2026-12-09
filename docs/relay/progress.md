@@ -399,3 +399,51 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b13-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 80 counted killed were killed.
 - The xfail asserts only that the refusal is at `place`. #755 names no code or words for the refusal.
+
+## Batch 14
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`.
+
+Coordinator's ruling on batch 13: #755's code is `not-of-kind`. `test_a_place_sent_with_a_federal_return_is_refused_at_it` now asserts it with the field.
+
+Added:
+- `test_only_an_amended_federal_return_settles_the_edits_made_anyway_by_who_made_it`: an edit made anyway on a filed 2025. A second federal original and a state's amended return each leave it unsettled. A federal 1040-X settles it, with its how, moment and who (notes 13a), read from its `TaxBookChange` row.
+- `test_a_filing_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one`: as batch 12's dependent test, for filings. A reader (S10.3) changes or removes one and gets 403 `read-only`. One taken off, or never made, gets 404 `not-found` "Not found".
+- `test_a_documents_filing_and_file_are_checked_and_kept_as_given`. It covers:
+  - a filed document with no filing is refused at `filingId` (`filing-missing`, by its words);
+  - one filed with a deleted filing, or with another book's filing, gets `filing-unknown`;
+  - a file its saver can't see is refused 404;
+  - a filed document's filing, account, no issuer and its file taken off read back as given.
+- The bug's `test_a_filing_sent_with_a_received_document_is_refused_at_it`, `xfail(strict=True, reason="mutation bug (#755): …")`, asserting `("filingId", "not-of-kind")`.
+
+No stubs.
+
+Counts (33): killed 30, standing 0, queued 2, bug 1, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__doc_values__mutmut_57`, `_58` (line 926, the Problem's own code or words `None`): remove: refuse_all(e) in place of the raise (notes 39).
+
+Bug:
+
+- `moolakata.ui.taxes.x__doc_values__mutmut_121` (line 940, the filing kept for a received document too): bug: a filing sent with a received document is checked, then taken and dropped, not refused at `filingId` (R3.11, #755). The test is `test_taxbooks.py::test_a_filing_sent_with_a_received_document_is_refused_at_it`, xfail.
+
+Killed:
+- `x__amending__mutmut_1` (federal and amended both), `_7` (settled by its maker).
+- `x__own_filing__mutmut_9`, `_10`, `_15` to `_19` (not found), `_24`, `_28` (a reader's change).
+- `x__doc_values__mutmut_43` to `_55` (filing-missing).
+- `_67`, `_69`, `_72`, `_75` (the filing checked, live, of this book).
+- `_96`, `_97` (the file checked only when newly given, and taken off).
+- `_112`, `_116` (issuer none, account kept).
+- `_120`, `_122` to `_124` (a filed document's filing kept).
+
+Each range takes only its survivors.
+
+Proof: `dongryphon/MoolaKata:48300928947`, killed 30, survived 3 (about 33 minutes). Every one counted killed shows killed; the 3 that survived are the 2 queued and the bug above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b14-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 30 counted killed were killed.
+- A reader adding an estimated payment to a filing is refused at `filingId` by the save's own check before `_payment_create` reaches `_own_filing`. That `_own_filing` call is then a second guard (notes 22). None of its changes was in this batch, so nothing is listed for it.
