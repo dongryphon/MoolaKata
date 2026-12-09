@@ -1056,6 +1056,19 @@ def test_a_copy_from_last_year_names_the_dependents_it_left_out_from_each_book(s
         ]
 
 
+@pytest.mark.xfail(strict=True, reason="walk: a joint book's answer names last year's "
+                   "dependents it left out, as a single filer's does (#842)")  # fmt: skip
+def test_a_joint_books_answer_names_last_years_dependents_it_left_out(server, couple):
+    # S8.14.4: a joint book copies last year's when its second filer accepts, so the accept's
+    # answer names the dependents past a qualifying child's age that it left out, as a single
+    # filer's new book does.
+    _, john, *_ = couple
+    joint, _, _ = _filed_separately(server, couple)
+    r = john.post(f"/ui/api/tax-books/{joint['id']}/accept")
+    assert r.status_code == 200, r.text
+    assert sorted(r.json().get("dependentsLeftOut", [])) == ["Sam Doe", "Tom Doe"]
+
+
 def test_a_filings_label_and_its_results_payment_read_as_written(couple):
     # S8.15: a return is named by where and its form, an amended one marked so; its result's
     # payment by account, day, payee and amount, a payment with no payee without a gap.
@@ -1849,3 +1862,149 @@ def test_an_estimated_payments_refusals_name_their_field_code_and_words(couple):
     assert r.status_code == 200, r.text
     kept = r.json()
     assert (kept["quarter"], kept["amount"], kept["transactionId"]) == (4, "0.00", paid["id"])
+
+
+def test_an_estimated_payment_changed_to_match_its_transaction_answers_as_itself(couple):
+    # S8.15: a payment changed to match the transaction that paid it keeps it, checked as
+    # the saver's; the save answers with the payment, by its own id.
+    jane, _, a_id, _ = couple
+    bank = new_account(jane, name="Checking")
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    p = make(jane, "EstPy", filingId=f["id"], quarter=2, amount="1500").json()
+    paid = add(jane, bank["id"], "-1500.00", "2026-06-15", payee="IRS USATAXPYMT")
+    got = saved(change(jane, "EstPy", p, transactionId=paid["id"], paidOn="2026-06-15"))
+    assert (got["id"], got["quarter"], got["transactionId"], got["paidOn"]) == (
+        p["id"], 2, paid["id"], "2026-06-15"
+    )  # fmt: skip
+
+
+def test_an_estimated_payment_taken_off_or_never_made_is_not_found(couple):
+    # S8.15: a payment changed or taken off that was taken off already, or never made, is
+    # refused as not found, with the code and words every missing record has.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    p = make(jane, "EstPy", filingId=f["id"], quarter=1, amount="100").json()
+    assert remove(jane, "EstPy", p).status_code == 200
+
+    def refusal(r):
+        assert r.status_code == 404, r.text
+        (e,) = r.json()["errors"]
+        return e["field"], e["code"], e["message"], e["id"]
+
+    gone = {"id": p["id"], "version": p["version"] + 1}
+    never = {"id": new_id("EstPy"), "version": 1}
+    for record in (gone, never):
+        missing = (None, "not-found", "Not found", record["id"])
+        fields = {"filingId": f["id"], "quarter": 1, "amount": "200"}
+        assert refusal(change(jane, "EstPy", record, **fields)) == missing
+        assert refusal(remove(jane, "EstPy", record)) == missing
+
+
+def test_a_book_keeps_its_year_filers_and_whether_it_copied_last_year(couple):
+    # S8.14: a book's year and filers are chosen when it is made, as is whether it copied last
+    # year's: a change of any is refused at its field. A change sending them as they are is
+    # kept, whatever other books hold.
+    jane, john, a_id, b_id = couple
+    book(john, 2026, [b_id])
+    b = book(jane, 2026, [a_id])
+    fixed = "A book keeps its year and filers."
+    for k, v in (("year", 2025), ("filers", [a_id, b_id]), ("fromLastYear", False)):
+        r = change(jane, "TaxBk", b, **{k: v})
+        assert r.status_code == 422, r.text
+        assert [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]] == [
+            (k, "book-fixed", fixed)
+        ]
+    same = {"year": 2026, "filers": [a_id], "fromLastYear": True, "bitcoinFees": "not-taxed"}
+    assert saved(change(jane, "TaxBk", b, **same))["id"] == b["id"]
+    assert jane.get(f"/ui/api/tax-books/{b['id']}").json()["bitcoinFees"] == "not-taxed"
+
+
+def test_a_books_carryover_share_is_zero_or_more(couple):
+    # S8.18: a share of a joint carryover is a loss typed as an amount of zero or more; one
+    # below zero is refused at its field (R3.7).
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    words = "A loss carried over, as a positive amount."
+    for share_ in ("carryoverShareShort", "carryoverShareLong"):
+        r = change(jane, "TaxBk", b, **{share_: "-0.01"})
+        assert r.status_code == 422, r.text
+        assert [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]] == [
+            (share_, "amount-invalid", words)
+        ]
+    saved(change(jane, "TaxBk", b, carryoverShareShort="0", carryoverShareLong="0.50"))
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    assert (d["carryoverShareShort"], d["carryoverShareLong"]) == ("0.00", "0.50")
+
+
+def test_a_book_shared_to_read_is_never_changed_nor_one_to_write_taken_off(server, couple):
+    # S10.3: a book shared to read changes nothing; one shared to write is changed by its
+    # helper, who never takes it off (S8.14.3). Its filer does, and it keeps who did
+    # (schema.md §4).
+    from moolakata.store.entities.taxes import TaxBook
+
+    jane, _, a_id, _ = couple
+    e_id, d_id = make_user(server, "erin").id, make_user(server, "dave").id
+    erin, dave = sign_in(server, "erin"), sign_in(server, "dave")
+    b = book(jane, 2026, [a_id])
+    assert share(jane, "tax-book", b["id"], users={e_id: "read", d_id: "write"}).status_code == 200
+    b = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+    r = change(erin, "TaxBk", b, bitcoinFees="not-taxed")
+    assert r.status_code == 403, r.text
+    assert [(e["field"], e["code"], e["message"], e["id"]) for e in r.json()["errors"]] == [
+        (None, "read-only", "This tax book is shared with you to read.", b["id"])
+    ]
+    b = saved(change(dave, "TaxBk", b, magi="150000.00"))
+    r = remove(dave, "TaxBk", b)
+    assert r.status_code == 403, r.text
+    assert [(e["field"], e["code"], e["message"], e["id"]) for e in r.json()["errors"]] == [
+        (None, "read-only", "This tax book is shared with you to read.", b["id"])
+    ]
+    assert jane.get(f"/ui/api/tax-books/{b['id']}").status_code == 200
+    assert remove(jane, "TaxBk", b).status_code == 200
+    with server.db.read(unscoped="test: a book taken off") as s:
+        assert s.get(TaxBook, b["id"]).deletedById == a_id
+
+
+def test_a_dependents_accounts_changed_are_put_on_and_taken_off_in_the_changes_moment(
+    server, couple
+):
+    # S8.14.5.3: the accounts in a dependent's name the book counts, changed with the
+    # dependent; each one put on or taken off carries the change's moment (one save, one
+    # instant).
+    from moolakata.store.entities.taxes import TaxDependentAccount
+
+    jane, _, a_id, _ = couple
+    utma = new_account(jane, name="Bart's UTMA", type="brokerage")
+    college = new_account(jane, name="Bart's 529", type="brokerage")
+    kid = person(jane, "Bart Doe", "male", birthYear=2012)
+    b = book(jane, 2026, [a_id])
+    d = dependent(jane, b["id"], kid, accountIds=[utma["id"]]).json()
+    later = T0 + dt.timedelta(hours=1)
+    clock.fix(later)
+    got = saved(change(jane, "TxDep", d, accountIds=[college["id"]]))
+    assert got["accountIds"] == [college["id"]]
+    with server.db.read(unscoped="test: a dependent's accounts") as s:
+        rows = s.query(TaxDependentAccount).filter_by(dependentId=d["id"]).all()
+        moments = {r.accountId: (r.createdAt, r.deletedAt) for r in rows}
+    assert moments == {utma["id"]: (T0, later), college["id"]: (later, None)}
+
+
+def test_a_documents_change_keeps_its_file_unchecked(server, couple):
+    # S8.16, S9.6: a document's file is checked as one its saver may attach only when it is
+    # newly given; a change keeping the file it has doesn't check it again. Whoever may change
+    # a document writes its file through it, so the file is taken off here by hand (a save
+    # refuses to take off a file a document holds) to make one that would fail the check.
+    from moolakata.store.entities.receipts import Receipt
+
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    up = jane.post(
+        "/ui/api/receipts", files={"file": ("w2.pdf", b"%PDF-1.4 w2", "application/pdf")}
+    ).json()
+    doc = make(jane, "TxDoc", bookId=b["id"], form="W-2", receiptId=up["id"]).json()
+    with server.db.tx(unscoped="test: a document's file taken off by hand") as s:
+        s.get(Receipt, up["id"]).mark_deleted(a_id)
+    got = saved(change(jane, "TxDoc", doc, notes="corrected copy expected"))
+    assert (got["notes"], got["receiptId"]) == ("corrected copy expected", up["id"])
