@@ -1533,4 +1533,133 @@ def test_a_place_sent_with_a_federal_return_is_refused_at_it(couple):
     b = book(jane, 2026, [a_id])
     r = make(jane, "Filng", bookId=b["id"], place="Utah")
     assert r.status_code == 422, r.text
-    assert [e["field"] for e in r.json()["errors"]] == ["place"]
+    assert [(e["field"], e["code"]) for e in r.json()["errors"]] == [("place", "not-of-kind")]
+
+
+def test_only_an_amended_federal_return_settles_the_edits_made_anyway_by_who_made_it(
+    server, couple
+):
+    # S8.15: an amended federal return settles the edits made anyway before it, by the filer
+    # who made it; a second federal original, or a state's amended return, settles nothing.
+    from moolakata.store.entities.taxes import TaxBookChange
+
+    jane = couple[0]
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    add(jane, brk["id"], "10000.00", "2024-01-02", kind="deposit")
+    add(jane, brk["id"], "-1000.00", "2024-01-05", kind="buy", symbol="VTI", quantity="10",
+        price="100")  # fmt: skip
+    sale = add(jane, brk["id"], "1500.00", "2025-03-03", kind="sell", symbol="VTI",
+               quantity="10", price="150")  # fmt: skip
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    b = book(jane, 2025, [me])
+    filed = {"bookId": b["id"], "progress": "filed", "filedOn": "2026-04-10"}
+    federal = make(jane, "Filng", form="1040", **filed).json()
+    utah = make(jane, "Filng", jurisdiction="state", place="Utah", form="TC-40",
+                dueDate="2026-04-15", **filed).json()  # fmt: skip
+    saved(change(jane, "Txn", sale, confirm=True, amount="1600.00"))
+
+    def settled():
+        with server.db.read(unscoped="test: the book's edits made anyway") as s:
+            rows = s.query(TaxBookChange).filter_by(bookId=b["id"]).all()
+            return [(c.settled, c.settledAt, c.settledById) for c in rows]
+
+    assert settled() == [(None, None, None)]
+    for kw in (
+        {"form": "1040-SR", "dueDate": "2026-04-15"},
+        {"jurisdiction": "state", "place": "Utah", "form": "TC-40X", "amendsId": utah["id"]},
+    ):
+        assert make(jane, "Filng", bookId=b["id"], **kw).status_code == 200
+        assert settled() == [(None, None, None)]
+    r = make(jane, "Filng", bookId=b["id"], form="1040-X", amendsId=federal["id"])
+    assert r.status_code == 200, r.text
+    assert settled() == [("amended", T0, me)]
+
+
+def test_a_filing_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one(
+    server, couple
+):
+    # S8.15: a filing changed or taken off that was taken off already, or never made, is
+    # refused as not found, with the code and words every missing record has. S10.3: a book
+    # shared to read can't be changed, so its reader neither changes nor takes off a filing.
+    jane, _, a_id, _ = couple
+    make_user(server, "erin")
+    erin = sign_in(server, "erin")
+    e_id = erin.get("/ui/api/session").json()["user"]["id"]
+    b = book(jane, 2026, [a_id])
+    assert share(jane, "tax-book", b["id"], users={e_id: "read"}).status_code == 200
+    f = make(jane, "Filng", bookId=b["id"]).json()
+
+    def refusal(r, status):
+        assert r.status_code == status, r.text
+        (e,) = r.json()["errors"]
+        return e["field"], e["code"], e["message"]
+
+    read_only = (None, "read-only", "This tax book is shared with you to read.")
+    assert refusal(change(erin, "Filng", f, preparedBy="Erin"), 403) == read_only
+    assert refusal(remove(erin, "Filng", f), 403) == read_only
+    assert saved(change(jane, "Filng", f, preparedBy="Pat"))["preparedBy"] == "Pat"
+
+    g = make(jane, "Filng", bookId=b["id"], form="Form 1040-SR").json()
+    assert remove(jane, "Filng", g).status_code == 200
+    gone = {"id": g["id"], "version": g["version"] + 1}
+    never = {"id": new_id("Filng"), "version": 1}
+    missing = (None, "not-found", "Not found")
+    for record in (gone, never):
+        assert refusal(change(jane, "Filng", record, bookId=b["id"]), 404) == missing
+        assert refusal(remove(jane, "Filng", record), 404) == missing
+
+
+def test_a_documents_filing_and_file_are_checked_and_kept_as_given(server, couple):
+    # S8.16: a filed document belongs to a live filing of its own book, refused at its field
+    # without one; a received one belongs to none. Its file is one its saver may attach, and
+    # taking the file off keeps the document. Its issuer and account read back as given.
+    jane, john, a_id, _ = couple
+    bank = new_account(jane, name="Checking")
+    b = book(jane, 2026, [a_id])
+    other = book(jane, 2025, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    gone = make(jane, "Filng", bookId=b["id"], form="Form 1040-SR").json()
+    assert remove(jane, "Filng", gone).status_code == 200
+    elsewhere = make(jane, "Filng", bookId=other["id"]).json()
+
+    def refused(**kw):
+        r = make(jane, "TxDoc", bookId=b["id"], **kw)
+        assert r.status_code == 422, r.text
+        return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+    assert refused(direction="filed", form="Form 8606") == [
+        ("filingId", "filing-missing", "The filing it belongs to.")
+    ]
+    for filing in (gone["id"], elsewhere["id"]):
+        assert refused(direction="filed", form="Form 8606", filingId=filing) == [
+            ("filingId", "filing-unknown", "One of this book's filings.")
+        ]
+
+    theirs = john.post(
+        "/ui/api/receipts", files={"file": ("w2.pdf", b"%PDF-1.4 w2", "application/pdf")}
+    ).json()
+    r = make(jane, "TxDoc", bookId=b["id"], form="W-2", receiptId=theirs["id"])
+    assert r.status_code == 404, r.text
+
+    up = jane.post(
+        "/ui/api/receipts", files={"file": ("8606.pdf", b"%PDF-1.4 8606", "application/pdf")}
+    ).json()
+    made = make(jane, "TxDoc", bookId=b["id"], direction="filed", form="Form 8606",
+                filingId=f["id"], accountId=bank["id"], receiptId=up["id"])  # fmt: skip
+    assert made.status_code == 200, made.text
+    doc = saved(change(jane, "TxDoc", made.json(), receiptId=None))
+    keys = ("filingId", "accountId", "issuer", "receiptId")
+    assert tuple(doc[k] for k in keys) == (f["id"], bank["id"], None, None)
+
+
+@pytest.mark.xfail(strict=True, reason="mutation bug (#755): a filing sent with a received "
+                   "document is taken and dropped, not refused (R3.11)")  # fmt: skip
+def test_a_filing_sent_with_a_received_document_is_refused_at_it(couple):
+    # R3.11 (GH #755): a save sending a field its kind doesn't have is refused at that field; a
+    # received document belongs to no filing (S8.16).
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    r = make(jane, "TxDoc", bookId=b["id"], form="W-2", filingId=f["id"])
+    assert r.status_code == 422, r.text
+    assert [(e["field"], e["code"]) for e in r.json()["errors"]] == [("filingId", "not-of-kind")]
