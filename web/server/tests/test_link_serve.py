@@ -403,6 +403,18 @@ def _upload(jane, name: str, data: bytes) -> dict:
     return {"id": up.json()["id"], "length": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
+def _stated(got: list[dict], want: list[dict]) -> list[dict]:
+    """Each file sent, by id, as far as the test states it, its meta too: a key it doesn't
+    state isn't pinned. A file crosses with no type, the receiver finding it from the bytes
+    (link-protocol.md §4.4; See GH #829), and a document's meta holds no amount, document or
+    transaction (the owner's walk, See GH #839), while the code still sends them."""
+    want = sorted(want, key=lambda f: f["id"])
+    out = []
+    for f, w in zip(sorted(got, key=lambda f: f["id"]), want, strict=True):
+        out.append({k: f[k] for k in w} | {"meta": {k: f["meta"][k] for k in w["meta"]}})
+    return out
+
+
 def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them(server, jane):
     """S11.5.1, S14.10.6: an account's receipts cross as those attached to its live
     transactions and to the account itself, each with its file's length and hash, its
@@ -462,10 +474,6 @@ def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them
     for got in _in_both_row_orders(server, lambda: serve.receipt_files(server, a)):
         got = sorted(got, key=lambda f: f["id"])
         url = {f["id"]: f.pop("thumbnail") for f in got}
-        # A file crosses with no type: the receiver finds it from the bytes (link-protocol.md
-        # §4.4), so a type sent beside it isn't pinned (See GH #829).
-        for f in got:
-            f.pop("contentType", None)
         assert url[bare["id"]] is None
         assert changes.THUMBNAIL.fullmatch(url[read["id"]])
         assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
@@ -476,7 +484,7 @@ def test_an_accounts_receipts_cross_with_their_files_and_what_was_read_from_them
             {**read, "itemId": a, "meta": known},
             {**bare, "itemId": a, "meta": unknown},
         ]
-        assert got == sorted(want, key=lambda f: f["id"])
+        assert _stated(got, want) == sorted(want, key=lambda f: f["id"])
 
 
 @pytest.mark.xfail(
@@ -505,10 +513,10 @@ def _filed(jane, book_id: str, form: str, issuer: str | None, receipt: str | Non
 def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was_read(server, jane):
     """S11.5.1, S14.10.6: a tax book's document files cross as those of its live documents,
     each named by its form and issuer, with its file's length and hash, its thumbnail as an
-    image's data URL the other server keeps (S11.9.6.5), the date and text read from it and
-    the document it belongs to, each None where none is known. A file pruned or deleted, or
-    of a deleted document or another book's, stays home; whatever order the store gives the
-    documents in, none of them stops the rest crossing."""
+    image's data URL the other server keeps (S11.9.6.5), and the date and text read from it,
+    each None where none is known. A file pruned or deleted, or of a deleted document or
+    another book's, stays home; whatever order the store gives the documents in, none of them
+    stops the rest crossing."""
     import base64
 
     from edits import edit
@@ -527,8 +535,8 @@ def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was
         n: _upload(jane, f"{n}.png", png(color=(20 + k, 30, 30)))["id"]
         for k, n in enumerate(("gone", "pruned", "deleted", "other"))
     }
-    w2 = _filed(jane, book, "W-2", "Acme Corp", read["id"])
-    interest = _filed(jane, book, "1099-INT", None, bare["id"])
+    _filed(jane, book, "W-2", "Acme Corp", read["id"])
+    _filed(jane, book, "1099-INT", None, bare["id"])
     _filed(jane, book, "1098", "Rocket", None)
     gone = _filed(jane, book, "1099-DIV", "Fund Co", stay["gone"])
     _filed(jane, book, "1099-B", "Broker Co", stay["pruned"])
@@ -552,23 +560,35 @@ def test_a_tax_books_document_files_cross_named_by_form_and_issuer_with_what_was
     for got in _in_both_row_orders(server, lambda: serve.document_files(server, book)):
         got = sorted(got, key=lambda f: f["id"])
         url = {f["id"]: f.pop("thumbnail") for f in got}
-        # A file crosses with no type: the receiver finds it from the bytes (link-protocol.md
-        # §4.4), so a type sent beside it isn't pinned (See GH #829).
-        for f in got:
-            f.pop("contentType", None)
         assert url[bare["id"]] is None
         assert changes.THUMBNAIL.fullmatch(url[read["id"]])
         assert base64.b64decode(url[read["id"]].split(",", 1)[1]) == thumbnail
-        read_from = {"date": "2026-01-31", "amount": None, "payee": "W-2 · Acme Corp",
-                     "text": "W-2 WAGE AND TAX STATEMENT", "transactionId": None,
-                     "documentId": w2}  # fmt: skip
-        unread = {"date": None, "amount": None, "payee": "1099-INT", "text": None,
-                  "transactionId": None, "documentId": interest}  # fmt: skip
+        read_from = {"date": "2026-01-31", "payee": "W-2 · Acme Corp",
+                     "text": "W-2 WAGE AND TAX STATEMENT"}  # fmt: skip
+        unread = {"date": None, "payee": "1099-INT", "text": None}
         want = [
             {**read, "itemId": book, "meta": read_from},
             {**bare, "itemId": book, "meta": unread},
         ]
-        assert got == sorted(want, key=lambda f: f["id"])
+        assert _stated(got, want) == sorted(want, key=lambda f: f["id"])
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="walk: a linked document's meta drops amount, documentId and transactionId (#839)",
+)
+def test_a_tax_books_document_file_crosses_with_no_amount_document_or_transaction(server, jane):
+    """The owner's walk (#839 item 6): a tax book's document file crosses with the date, the
+    name (its form and issuer) and the text read from it; no amount, document or transaction."""
+    from test_receipts import png
+
+    from moolakata.links import serve
+
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    book = _made(make(jane, "TaxBk", year=2025, filers=[me]))["id"]
+    _filed(jane, book, "W-2", "Acme Corp", _upload(jane, "w2.png", png(color=(2, 30, 30)))["id"])
+    (f,) = serve.document_files(server, book)
+    assert set(f["meta"]) == {"date", "payee", "text"}
 
 
 def test_a_file_is_the_links_only_when_its_account_or_tax_book_is_shared_with_receipts(
