@@ -158,3 +158,28 @@ Proof: dongryphon/MoolaKata:47482454041, killed 31, survived 9 (the 4 standing a
 Doubts:
 1. `x_view__mutmut_30` is killed by a local user's grant saved with Include receipts on: the save keeps `includeReceipts` for any user grant (`and bool(body.userId)`), and the dialog shows it as saved. Include receipts only means something for a linked server's person (S11.5.1). If R3.11 (#755) reads it as a field a local user's grant doesn't have, the save should refuse it at `includeReceipts`. That would want an xfail test, and the dialog test's John would lose it (30 would then be `remove:`, since no local grant could hold it).
 2. The dialog test expects the built-in Admins group first, as one of the groups listed (`("Admins", "none", 1, None)`). That is how the code lists it today. If Admins shouldn't be offered as a grantee, that's a requirement question.
+
+## Batch 23
+
+Files: `web/server/tests/test_sharing.py`. Tests added: `test_a_shares_kind_is_told_once_the_save_commits_to_each_user_it_reaches` (with helper `_share_op`), `test_a_share_with_a_group_is_in_activity_naming_the_group`, `test_a_share_someone_else_gave_stays_in_the_owners_activity_once_the_item_is_deleted`. `test_inactive_users_cant_be_added` now pins the refusal's field and words. Note 33's two decisions are applied: `test_the_share_dialog_offers_no_admins_group` (xfail, #840) and `test_include_receipts_on_a_share_to_a_local_user_or_a_group_is_refused_at_it` (xfail, #755, refused at `includeReceipts` when made for a user or a group, and when changed). Batch 22's dialog test no longer gives John Include receipts. It now leaves the Admins row out of its comparison, and the new xfail test checks that row's absence. `sharing.py` is the same at 849031dd and MojoKata main 45edfe7c (note 25: nothing stale). The live stream's `server.events.publish` is replaced by a stand-in that records each call (note 6: what leaves the server for the browser, as `test_import_routes.py` does). The save's own `saved` event is left out of what the test compares. Everything else goes through the save and the API: the groups, the member who left, the person (made by Jane, shared by the admin, deleted by Jane).
+
+Counts: killed 32, standing 0, queued 8, bug 0, still left 0 (40).
+
+Queued:
+- `x__grantee__mutmut_36`: equivalent: unread text, the user lookup's `unscoped` reason.
+- `x__grantee__mutmut_37`: equivalent: unread text, as 36.
+- `x__grantee__mutmut_123`: equivalent: unread text, the group lookup's `unscoped` reason.
+- `x__grantee__mutmut_124`: equivalent: unread text, as 123.
+- `x__told__mutmut_6`: equivalent: `"share-told"` is a key in `ctx.notes` that only `_told` uses, so None works the same.
+- `x__told__mutmut_10`: equivalent: as 6, "XXshare-toldXX".
+- `x__told__mutmut_11`: equivalent: as 6, "SHARE-TOLD".
+- `x__given__mutmut_37`: equivalent: a removal's entry gains `"allow": null` in its detail, and nothing reads it. The words for `share.removed` name no level, and Activity's access view reads only `granteeId`. A grant that is given or changed always has an allow.
+
+Batch 22, changed by note 33(b): `x_view__mutmut_30` moves from killed to queued, as `remove:`. Once a local user's grant can't hold Include receipts (#755), view's `includeReceipts` for a local user is always false, so that part of `grant()` can go. A scratch-copy trial of batch 22's 30 sharing.py changes against the edited tests left the other 20 kills intact. Batch 22's counts are now killed 30, standing 4, queued 6 (40).
+
+Proof: dongryphon/MoolaKata:48240839589, killed 32, survived 8 (the 8 queued above). A scratch-copy trial beforehand gave the same split (the unchanged copy passes, a broken copy fails).
+
+Doubts:
+1. The dialog test leaves out the Admins row instead of becoming the strict xfail note 33(a) names. Making the whole test xfail would have lost its kills from batch 22: under a strict xfail a mutant that also fails still passes. So the Admins rule has its own small xfail test, and once #840 is fixed the filter in the dialog test can go.
+2. The #755 xfail test pins only the status (422) and the field (`includeReceipts`), not a code or words, since the refusal's code isn't decided. Lane 14 used `not-of-kind` with words for each kind of record.
+3. The scratch folder of this session is shared with other lanes' agents. My first trial's copy was overwritten mid-run by another agent's `trial.py`, and that run is discarded. The trial that counts ran in a lane-specific folder.
