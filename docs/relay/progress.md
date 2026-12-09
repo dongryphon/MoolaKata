@@ -220,3 +220,29 @@ Proofs: dongryphon/MoolaKata:48249284834 (all 327 names, with the fixture only):
 Doubts:
 1. The fixture is autouse for the whole of `test_sharing.py`. It costs about a millisecond a test, but it means every test there runs a kind built in the test, not the one the app uses. The kinds are the same code, built the same way. If the owner would rather keep `_share_kind`'s inner functions out of a closure, they could move to module level, taking `kind` and `entity`. Then no fixture is needed, and nothing is lost to import.
 2. `x__share_kind__mutmut_199` is killed only because a save sending a linked grant's Include receipts off, unchanged, still runs `update` (and, under the change, asks for the password again). The dialog never sends an unchanged grant, so that test step is a save the UI doesn't make. The rule it states ("only turning Include receipts on asks again") is the code's own comment's.
+
+## Batch 25
+
+Files: `web/server/tests/test_sharing.py` (two tests added, `test_each_receiver_sets_count_in_my_totals_once_for_each_account_shared_with_them` and `test_count_in_my_totals_is_its_receivers_own_even_read_as_the_server`; `test_count_in_my_totals_and_all_my_accounts` now pins the owner-counts refusal's words, and `test_count_in_my_totals_is_set_once_per_account_and_stays_with_it` the 404's code and words), `web/server/tests/test_tag_uses.py` (three tests added: `test_a_receipt_carrying_a_tag_counts_and_a_new_tag_counts_none`, `test_a_rename_is_in_activity_by_who_made_it_and_a_delete_records_who_did_it`, `test_only_its_owner_changes_a_live_tag_even_read_as_the_server`), `web/server/tests/test_watchlist.py` (one test added, `test_a_change_is_a_percentage_of_its_base_and_none_from_a_base_of_nothing`, a direct test of `_change`, note 2), and a new `web/server/tests/test_stream_ends.py` (two tests: the stream's deadline and its unsubscribe, the keepalive and what follows it; `test_core.py` holds the other stream tests but is shared, note 15). `sharing.py`, `stream.py`, `tags.py` and `watchlist.py` are the same at 849031dd and MojoKata main 45edfe7c (note 25: nothing stale).
+
+The two "read as the server" tests are the standing access-check kind tested with an unscoped session (`db.tx(unscoped="test")`, a `save.Ctx` built as `test_import_routes.py` builds one): the per-user views already give a scoped session only its user's live rows, so `counted_for`'s user filter, `_counted_create`'s `by_key` user and both `editable`s' owner and deleted checks differ only there. Their records are made through the save first. The deadline test replaces `stream.time` with a stand-in clock that stands still (a clock, an outside boundary, note 6), so the deadline falls exactly on the stream's start; it takes at most four chunks, so the `<` change's endless keepalives fail it at once (note 12). The keepalive test's `session_ended` stand-in publishes an event on its first call and ends the session on its second. Nothing else is stubbed.
+
+Counts: killed 31, standing 0, queued 9, bug 0, still left 0 (40).
+
+Queued:
+- `x_stream__mutmut_18`: equivalent: `break` to `return` at the deadline; nothing follows the loop but the `finally`, which runs either way.
+- `x_stream__mutmut_37`: equivalent: as 18, after the session's end at a keepalive.
+- `x_stream__mutmut_44`: equivalent: as 18, on "closing".
+- `x_stream__mutmut_48`: equivalent: as 18, after a session event.
+- `x_stream__mutmut_39`: equivalent: unread text, the keepalive comment's words (`: KEEPALIVE`); EventSource skips a comment line. The test pins it as a comment (a colon, one line, the blank line), which kills 38's `XX` around it.
+- `x_uses__mutmut_6`: equivalent: `.join(table, None)`; SQLAlchemy infers the same `ON` from the pair table's one foreign key to the record table (the compiled statement is identical for all three carriers; note 18).
+- `x_uses__mutmut_8`: equivalent: as 6, the `ON` left out.
+- `x__update__mutmut_31`: equivalent: the rename's Activity `owner=None`. Only a tag's owner renames it (`_editable`), so its actor is always its owner, and the Activity view reads either (`userId IN (actorId, ownerId)`); nothing else reads `ownerId`. The `owner=` could go.
+- `x__update__mutmut_35`: equivalent: as 31, `owner` left out.
+
+Proof: dongryphon/MoolaKata:48260237784, killed 31, survived 9 (the 9 queued above). A scratch-copy trial beforehand gave the same split (the unchanged copy passes; the copy imported, as its kills show).
+
+Doubts:
+1. `x_uses__mutmut_27` (`q.where(None)` for receipts) is killed, not standing: SQLAlchemy renders `where(None)` as `WHERE NULL`, so no receipt counts at all. The `deleted == false()` it replaces is a filter the Receipt view also applies (a deleted receipt has no rows there), so a change dropping only the filter would be `standing: filter`.
+2. A tag's save answer always says `uses: 0` (`read` calls `tag_out` without uses), also for a renamed tag that records carry: `test_a_rename_…` saves a rename of a tag on a transaction and a rule and the answer says 0. The tag box reads uses from `/ui/api/tags`, so nothing shows it today; the test pins only a new tag's 0, which is true. If the save's answer should be right for a rename too, it's a bug for the owner (not filed, nothing pinned).
+3. `_change`'s base of 0: the quote sources refuse a price of 0 or less (coinbase, cboe), so a 0 close reaches `_change` only from another price's path (a typed or imported price, if one may be 0). The direct test pins the rule (no change from a base of nothing, rather than a division by it); if no 0 close can be stored, `<= 0` could be `is None`-only (`shape:`).
