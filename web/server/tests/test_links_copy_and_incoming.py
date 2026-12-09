@@ -432,3 +432,70 @@ def test_joining_a_server_that_doesnt_answer_is_refused_as_a_bad_gateway(
     code = manage.encode_code("https://far.test", "0" * 64, "secret")
     _refused(admin_client.post("/ui/api/settings/links/join", json={"code": code}), 502, None,
              "unreachable", "https://far.test didn't answer (ConnectError).")  # fmt: skip
+
+
+def test_a_change_to_a_link_answers_the_link_with_its_copy_and_what_it_sends(
+    server, admin_client, fixed
+):
+    """S11.7, S11.9.4.3: a change an admin makes to a link (Lock now among them) answers the link
+    as Settings › Linked Servers shows it, its copy and what it sends included."""
+    link_id = _link(server, [])
+    r = admin_client.post(f"/ui/api/settings/links/{link_id}/lock")
+    assert r.status_code == 200, r.text
+    assert r.json() == _links(admin_client)[link_id]
+    assert r.json()["linkedCopy"] == {
+        "keyMadeAt": None, "keyMadeBy": None, "sizeBytes": 0, "receipts": 0, "items": 0,
+        "waiting": 0, "unlocked": False, "unlockedBy": None, "unlockedAt": None,
+        "locksInSeconds": None,
+    }  # fmt: skip
+
+
+def test_a_link_gone_by_the_time_a_change_answers_is_not_found(server, fixed):
+    """S11.6: a change answers the link as it then stands; one no longer there (never made, or
+    put aside, as linking again does with an ended one) is not found, in its words. Kept as a
+    second guard behind each change's own refusal: the change here does nothing."""
+    from types import SimpleNamespace
+
+    from moolakata.errors import Problem
+    from moolakata.ui import links
+
+    gone = _link(server, [])
+    with server.db.tx(unscoped="test") as s:
+        s.get(Link, gone).mark_deleted(None)
+        admin = s.scalars(select(User).where(User.username == "admin")).one()
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(server=server)))
+    caller = SimpleNamespace(id=admin.id)
+    for link_id in (ids.new_id("Link"), gone):
+        with pytest.raises(Problem) as e:
+            links._act(request, caller, link_id, lambda srv: None)
+        assert (e.value.status, e.value.code, e.value.detail) == (
+            404,
+            "not-found",
+            "No such link.",
+        ), link_id
+
+
+def test_an_access_key_is_refused_for_a_link_not_there_with_one_or_not_active(
+    server, admin_client, fixed
+):
+    """S11.9.2.1: Create the Access Key is refused for a link not there (404), for one that has
+    its key already (409, a conflict: Reset copy makes a new one) and for one not active or
+    paused (422), each in its words."""
+    keyed, pending = _link(server, []), _link(server, [], "pending")
+    assert admin_client.post(f"/ui/api/settings/links/{keyed}/copy-key").status_code == 200
+
+    def refused(link_id: str) -> tuple[int, str, str]:
+        r = admin_client.post(f"/ui/api/settings/links/{link_id}/copy-key")
+        return r.status_code, r.json()["code"], r.json()["detail"]
+
+    assert refused(ids.new_id("Link")) == (404, "not-found", "No such link.")
+    assert refused(keyed) == (
+        409,
+        "key-exists",
+        "This copy has its access key. Reset copy makes a new one.",
+    )
+    assert refused(pending) == (
+        422,
+        "link-not-active",
+        "Only an active link's copy has an access key.",
+    )
