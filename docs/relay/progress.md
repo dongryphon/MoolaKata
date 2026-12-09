@@ -346,3 +346,19 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b11-trial`, deleted after). The unchanged copy passed and a broken copy failed first. All 45 were killed.
 - Months 0 is kept as the refusal's words state ("From 0 to 12."); S8.14.5.1 names the months but not their range. If the owner means a qualifying child to have lived with the filers at least some months, that's the preparer's call (S8.18), not a check here.
+
+## Batch 12
+
+Notes 25: `ui/taxes.py` and `taxes/books.py` are the same at 849031dd and MojoKata main (45edfe7c), so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py`. Added `test_a_dependent_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one`. It covers two rules. First, a reader of a book shared to read (S10.3) is refused both a change and a removal of a dependent: 403, no field, code `read-only`, words "This tax book is shared with you to read.", the record's id. The book's owner then makes the same change. Second, a dependent already taken off, and one with an id never made, are refused both a change and a removal: 404, no field, `not-found`, "Not found", the record's id (as batch 10's book-account test). No stubs.
+
+Counts (9): killed 9, standing 0, queued 0, bug 0, still left 0.
+
+Killed: `x__own_dependent__mutmut_9`, `_10`, `_15` to `_19` (the not-found refusal's code and words); `_24`, `_28` (`books.get(..., "write")` → `None` / left to its default "read": a reader's change and removal go through).
+
+Proof: `dongryphon/MoolaKata:48286398126`, killed 9 (about 25 minutes). Every one counted killed shows killed.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b12-trial`, deleted after). The unchanged copy passed and a broken copy failed first. All 9 were killed.
