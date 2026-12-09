@@ -399,3 +399,47 @@ Doubts for the coordinator:
 - 44 to 46 (the nonce's 8-to-64-character bounds) queued `mark:` under notes 14, as no doc names them; `test_link_parts.py` already pins 7 and 65 refused. If the owner reads the bounds as a rule, a test taking 8 and 64 kills all three (and link-protocol.md §3.1 could name them).
 - `households` lists the links in the order the store returns them (no `order_by`), a listing left to row order (notes 16a; #778). The test compares by link id; I didn't xfail an order no requirement names.
 - `_colours` reads chosen colours without `LinkColour.deleted == false()` (unlike `_chosen`); in the caller's session the access view hides deleted ones, so nothing differs today. Not this batch's survivor.
+
+## Batch 45
+
+`linked._household` (13), `linked._state` (19), `linked._colour_create` (2) and `linked._colour_editable` (5). Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25).
+
+Files: `web/server/tests/test_linked_households.py` (`_link` makes one link bringing in one item naming the viewers given; `_choice` chooses a colour through the save and reads its record; `fixed` fixes the clock).
+
+Counts (39): killed 34, standing 1, queued 4, bug 0, still left 0.
+
+Killed: by `test_a_households_copy_shows_its_server_its_look_its_times_its_key_and_who_unlocked_it`
+(Jane's household with an avatar, a last sync and a last pull, her colour chosen through the
+save, its access key made through the admin's route and unlocked with its words, the copies'
+monotonic clock fixed (the clock boundary, as `test_copies.py` sets it): the whole household,
+the same in the list and on its copy's page, and the whole copy state, `unlockedBy`,
+`unlockedAt` and `locksInSeconds` included; `_household` 7, 9, 11, 30 and `_state` 61, 63, 76,
+81, 89, 91, 94, 97; `_household` 5, 15, 16, 23, 26, 29 also by batch 44's test),
+`test_a_households_copy_is_found_while_it_shares_with_you_and_is_active_or_paused` (a paused
+link's copy found; an unknown id, an ended, a pending, a deleted link and one naming only John
+not found, each with the code and words; `_state` 13, 19, 20, 22, 23, 28 to 32),
+`test_you_choose_a_colour_for_each_household_apart_from_another_persons` (Jane chooses for two
+households, John for one of the same; `_colour_create` 13) and
+`test_a_colour_choice_not_there_or_taken_back_is_not_found` with
+`test_a_colour_choice_is_changed_only_by_its_own_person_while_it_stands` (through the save, a
+change to a choice not there and to one taken back is refused 404 in its words; read without the
+session's scoping (the brief's access-check kind), `_colour_editable` refuses John's choice and
+Jane's taken-back one and hands back her standing one; `_colour_editable` 6, 12, 19 to 21). Also
+`test_a_household_shows_no_avatar_sync_or_key_while_it_has_none`, the empty side of the first
+test. Nothing stubbed but the copies' clock. Tried first on a scratch copy of the package (notes
+1, 30; the unchanged copy passed, a broken one failed): these 34 failed, the 5 below passed.
+
+Standing:
+- `x__colour_create__mutmut_12`: standing: filter: `userId=ctx.caller.id` dropped from the `by_key` lookup: LinkColour is per-user (schema.md §7), so the save's session (`db.tx(user=c.id)`) sees only the caller's choices; John's choice for the same household doesn't stop Jane's (the test above shows it), as batch 44's `_chosen` 5.
+
+Queued:
+- `x__household__mutmut_1`: remove: `_household`'s `colour="teal"` default is never read: both callers (`households`, `_state`) pass the colour `_colours` worked out.
+- `x__household__mutmut_2`: remove: the same default, upper-cased.
+- `x__household__mutmut_34`: equivalent: `for_person=None` for False: `Copies.get` reads it only as a truth value (`if o is not None and for_person`), so neither marks the copy used.
+- `x__state__mutmut_35`: equivalent: the same, in `_state`.
+
+Proof: `dongryphon/MoolaKata:48256522169`, success: killed 34, survived 5 (exactly the 5 standing and queued).
+
+Doubts for the coordinator:
+- `_colour_create` 12 is counted standing (filter), as batch 44's `_chosen` 5, though the same lookup could be tried in an unscoped session like `_colour_editable`'s check; that needs a request carrying the server for `_colour_check`, which I didn't build by hand.
+- `_colour_editable`'s check (`row.deleted or row.userId != caller`) is counted killed by the brief's access-check kind (a direct call in an unscoped session), not as a standing filter, since it refuses rather than filters.
