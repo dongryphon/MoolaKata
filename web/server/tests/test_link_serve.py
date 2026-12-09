@@ -824,7 +824,8 @@ def test_a_long_list_comes_in_pieces_of_whole_days_oldest_first_none_larger_than
 
 
 def test_a_long_list_all_of_one_day_is_one_piece():
-    """S11.4: one day's records stay in one piece, however many there are."""
+    """S11.4: one day's records that fit in a part stay in one piece, however long a piece
+    would otherwise be."""
     from moolakata.links import serve
 
     for n in range(1500, 1504):
@@ -834,6 +835,31 @@ def test_a_long_list_all_of_one_day_is_one_piece():
         assert [len(p["body"]["items"]) for p in pieces] == [n]
         same = pieces == [doc]
         assert same, "the document as it is"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="walk: a day's records larger than a part are split, whole records by date then id "
+    "(#839)",
+)
+def test_a_day_larger_than_a_part_is_split_into_parts_of_whole_records_by_date_then_id():
+    """S11.4 (the owner's walk, #839 item 8): a day whose records are larger than a part is
+    cut between records, by date then id, so no part is larger than a part; together the parts
+    are the list."""
+    from moolakata.links import serve
+
+    # Two days, the newer over a part: the list newest first, by date then id.
+    doc, rows = _list_doc(["2026-03-02", "2026-03-01"], per_day=[6000, 3])
+    rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)  # the document's own list
+    assert serve._size(rows[:6000]) > serve.PART_BYTES, "the day is larger than a part"
+
+    change = {"seq": 2, "asOf": "2026-11-30T12:00:00+00:00", "full": True, "items": [],
+              "removed": [], "docsRemoved": [], "filesRemoved": [], "docs": [doc],
+              "files": []}  # fmt: skip
+    parts = serve.split(change)
+    assert max(sum(serve._size(d) for d in p["docs"]) for p in parts) <= serve.PART_BYTES
+    whole = _reassembled([d for p in parts for d in p["docs"]]) == rows
+    assert whole, "together, the parts are the list"
 
 
 def test_a_document_that_isnt_a_list_of_records_is_one_piece():
