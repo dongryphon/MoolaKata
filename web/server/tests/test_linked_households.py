@@ -253,3 +253,85 @@ def test_a_colour_choice_is_changed_only_by_its_own_person_while_it_stands(serve
             with pytest.raises(Problem) as e:
                 _colour_editable(ctx, record["id"])
             assert (e.value.status, e.value.code, e.value.detail) == (404, "not-found", "Not found")
+
+
+def test_a_colour_choice_is_made_changed_found_stale_and_taken_back_through_the_save(server, fixed):
+    """S12.10.3.2, S13.8: a colour choice is a record of the save (LkCol): each save answers
+    the household's copy as its page reads it; a change sends only what changes, the rest kept
+    as it stands; a change to an older version is stale, answered with the copy as it is; and
+    taking it back marks it deleted by its person, the household back to the next free
+    colour."""
+    from moolakata.ui import save
+
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    me = _id_of(jane)
+    link_id = _link(server, [me])
+    page = f"/ui/api/linked/{link_id}"
+    assert save.KINDS["LkCol"].prefix == "LkCol"
+
+    made = saved(create(jane, "LkCol", linkId=link_id, colour="amber"))
+    assert made == jane.get(page).json()
+    first = {"id": made["household"]["colourId"], "version": made["household"]["colourVersion"]}
+
+    assert saved(change(jane, "LkCol", first, colour="rose"))["household"]["colour"] == "rose"
+    second = {**first, "version": first["version"] + 1}
+    kept = saved(change(jane, "LkCol", second, linkId=link_id))
+    assert kept == jane.get(page).json()
+    assert kept["household"]["colour"] == "rose"
+
+    r = change(jane, "LkCol", first, colour="green")
+    assert (r.status_code, r.json()["code"]) == (412, "stale-version")
+    (stale,) = r.json()["current"]
+    assert stale["current"] == jane.get(page).json()
+
+    third = {"id": first["id"], "version": kept["household"]["colourVersion"]}
+    assert remove(jane, "LkCol", third).status_code == 200
+    with server.db.read(unscoped="test") as s:
+        row = s.get(LinkColour, first["id"])
+        assert (row.deletedAt, row.deletedById) == (T0, me)
+    household = jane.get(page).json()["household"]
+    assert (household["colour"], household["colourId"]) == ("teal", None)
+
+
+def test_a_locked_copys_items_documents_and_files_are_refused_until_its_key_is_entered(
+    server, fixed
+):
+    """S11.9.3: a household's copy is read only while unlocked; locked, each read is refused
+    in the same words, telling you to enter its access key."""
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    link_id = _link(server, [_id_of(jane)])
+    words = "This household's copy is locked: enter its access key."
+    for path in ("items", "doc?path=", "files"):
+        r = jane.get(f"/ui/api/linked/{link_id}/{path}")
+        assert (r.status_code, r.json()["code"], r.json()["detail"]) == (423, "copy-locked", words)
+
+
+def test_who_viewed_a_copy_is_recorded_again_from_the_hours_end_on(server, monkeypatch):
+    """S11.8: who viewed linked data is recorded at most once an hour for each person and link,
+    and again from the moment the hour is up (an expiry counts from its instant on)."""
+    import time
+
+    from moolakata.store.entities.core import Activity
+    from moolakata.ui import linked
+
+    make_user(server, "jane")
+    jane = sign_in(server, "jane")
+    me = _id_of(jane)
+    link_id = _link(server, [me])
+    monkeypatch.setattr(linked, "_viewed", {})
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+
+    def recorded() -> int:
+        with server.db.read(unscoped="test") as s:
+            kinds = select(Activity).where(Activity.kind == "link.viewed")
+            return len(s.scalars(kinds).all())
+
+    counts = []
+    for at in (1000.0, 1000.0 + linked.VIEWED_EVERY - 1, 1000.0 + linked.VIEWED_EVERY):
+        now[0] = at
+        linked._note_viewed(server, me, link_id)
+        counts.append(recorded())
+    assert counts == [1, 1, 2]
