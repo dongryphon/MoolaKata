@@ -519,3 +519,54 @@ Doubts:
 
 - I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b16-trial`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 34 counted killed were killed.
 - Batch 9's `test_a_filing_reads_back_as_saved_…` already makes a quarter-4 payment matched to a transaction, so the round's records (which predate it) may overstate what was left; the new test pins every rule on its own either way.
+
+## Batch 17
+
+Taken over mid-batch from an agent cut off before committing: its uncommitted tests in `test_taxbooks.py` and `test_taxpanels_sales.py` were read, tried and kept, two changed (below).
+
+Notes 25: `ui/taxes.py` and `ui/taxpanels.py` are the same at 849031dd and MojoKata main (dc47ce22), so nothing is stale. No function of the batch is an every-test one (notes 28, 38), so all 40 went in the proof.
+
+Files: `web/server/tests/test_taxbooks.py`. Added:
+- `test_an_estimated_payment_changed_to_match_its_transaction_answers_as_itself`: a payment changed to match the transaction that paid it keeps it, and the save answers with the payment by its own id.
+- `test_an_estimated_payment_taken_off_or_never_made_is_not_found`: changing or removing one taken off, or one never made, gets 404 `not-found` "Not found" with the record's id (as batch 15's for documents).
+- `test_a_book_keeps_its_year_filers_and_whether_it_copied_last_year`: a change of year, filers or `fromLastYear` is refused at that field (`book-fixed`, with its words). A change sending them as they are is kept, with John's own 2026 book beside it.
+- `test_a_books_carryover_share_is_zero_or_more`: -0.01 is refused at each share's field (`amount-invalid`, with its words); 0 and 0.50 are kept.
+- `test_a_book_shared_to_read_is_never_changed_nor_one_to_write_taken_off`: a reader's change gets 403 `read-only`. A write helper's change saves, but their removal gets 403 `read-only` with its words (I added the words: the store's own write check otherwise refuses it as `write-refused`, so status alone left `_book_delete` `_4` and `_8` alive). The filer's removal records who did it (notes 13a).
+- `test_a_dependents_accounts_changed_are_put_on_and_taken_off_in_the_changes_moment`: an account put on and one taken off carry the change's moment.
+- `test_a_documents_change_keeps_its_file_unchecked`: a document's file is checked only when newly given (`_doc_update`'s docstring, S9.6). Whoever may change a document writes its file through it (ReceiptAccess's documents rule), so no saved state fails the check. The file is taken off by hand to make one (notes 22: deleting a file a document holds is refused 409). This replaces the earlier agent's helper test, whose premise ("a file they only read") was wrong and which killed nothing.
+- Note 40's `test_a_joint_books_answer_names_last_years_dependents_it_left_out`, `xfail(strict=True, reason="walk: … (#842)")`, outside the counts. The accept's answer for a joint book copied from two separate 2025 books names Sam and Tom (past a qualifying child's age). It fails today: `accept` answers a `BookRow` without `dependentsLeftOut`.
+
+`web/server/tests/test_taxpanels_sales.py`: added `test_a_spouse_filing_separately_flags_a_loss_with_their_call_bought`. Jane's own 2026 book flags her DDD loss against John's call bought within 30 days, naming his account (S3.8).
+
+No stubs. One row is made by hand: the deleted receipt, above.
+
+Counts (40): killed 35, standing 0, queued 5, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__dep_create__mutmut_19` (line 1211, `_dependent_values(..., record_id)` → `None`): equivalent: on create, the new dependent is added only after the check, and the save's `_new_id` refuses an id already taken. No dependent of the book has the new id, so `d.id != row_id` holds either way.
+- `moolakata.ui.taxpanels.x__rows_of__mutmut_5`, `_6` (line 280) and `moolakata.ui.taxpanels.x_build__mutmut_5`, `_6` (line 287), the `as_server` reasons' words: equivalent: unread text.
+
+Also note 36: batch 7's `x__from_last_year__mutmut_49` `shape:` line rested on a joint book's left-out dependents being named to no one. Note 40's decision (#842) names them in the accept's answer, so that line no longer holds. Once the code does it, the xfail above kills `_49` through the route.
+
+Killed:
+- `x__payment_editable__mutmut_9`, `_10`, `_15` to `_19` (not found).
+- `x__payment_update__mutmut_16` (the transaction checked), `x__payment_read__mutmut_6` (answers by its own id).
+- `x__book_editable__mutmut_4`, `_8` (a reader's change).
+- `x__book_current__mutmut_3`, `_5` (the book's own filers).
+- `x__book_update__mutmut_18`, `_20`, `_26` to `_28` (book-fixed), `_43`, `_44` (a share of 0 kept), `_45`, `_47`, `_53` to `_55` (amount-invalid).
+- `x__book_delete__mutmut_4`, `_8` (a helper's removal), `_11` (who took it off).
+- `x__dep_update__mutmut_43` (the change's moment).
+- `x__doc_create__mutmut_17`, `x__doc_update__mutmut_26`: a filed document's filing checked against its book. Batch 14's `test_a_documents_filing_and_file_are_checked_and_kept_as_given` kills these; the round's records predate it.
+- `x__doc_update__mutmut_28`, `_33` (the file kept unchecked).
+- `x__rows__mutmut_3`, `_6` (the spouse's accounts).
+
+Each range takes only its survivors.
+
+Proof: `dongryphon/MoolaKata:48326616721`, killed 35, survived 5 (about 33 minutes). Every one counted killed shows killed; the 5 that survived are the 5 queued above.
+
+Doubts:
+
+- I tried each change first on a scratch copy (notes 1, 30 and 37; `lane-23-b17-copy`, deleted after). The unchanged copy passed and a broken copy failed first. Exactly the 35 counted killed were killed.
+- A write helper's refused removal of a book reads "This tax book is shared with you to read.", which is odd words for someone who writes to it. I pinned them as the user sees them. A refusal naming what's missing ("Only a filer takes a book off.") may be wanted. If so, the test's words change with it.
+- `_doc_update`'s `had` skip matters only for a file its saver can't attach, and no saved state makes one: ReceiptAccess gives the file's write to whoever may change the document, local users only. Counted killed under notes 22, through a hand-made deleted receipt. It could equally be read as `remove:` (the check is unreachable), or as there for linked users if they ever save here.
