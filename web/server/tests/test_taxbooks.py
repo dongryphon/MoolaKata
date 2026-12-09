@@ -1663,3 +1663,152 @@ def test_a_filing_sent_with_a_received_document_is_refused_at_it(couple):
     r = make(jane, "TxDoc", bookId=b["id"], form="W-2", filingId=f["id"])
     assert r.status_code == 422, r.text
     assert [(e["field"], e["code"]) for e in r.json()["errors"]] == [("filingId", "not-of-kind")]
+
+
+def test_a_document_taken_off_or_never_made_is_not_found_and_a_reader_never_changes_one(
+    server, couple
+):
+    # S8.16: a document changed or taken off that was taken off already, or never made, is
+    # refused as not found, with the code and words every missing record has. S10.3: a book
+    # shared to read can't be changed, so its reader neither changes nor takes off a document.
+    jane, _, a_id, _ = couple
+    make_user(server, "erin")
+    erin = sign_in(server, "erin")
+    e_id = erin.get("/ui/api/session").json()["user"]["id"]
+    b = book(jane, 2026, [a_id])
+    assert share(jane, "tax-book", b["id"], users={e_id: "read"}).status_code == 200
+    d = make(jane, "TxDoc", bookId=b["id"], form="W-2", issuer="Acme Corp").json()
+
+    def refusal(r, status):
+        assert r.status_code == status, r.text
+        (e,) = r.json()["errors"]
+        return e["field"], e["code"], e["message"], e["id"]
+
+    read_only = (None, "read-only", "This tax book is shared with you to read.", d["id"])
+    assert refusal(change(erin, "TxDoc", d, issuer="Erin"), 403) == read_only
+    assert refusal(remove(erin, "TxDoc", d), 403) == read_only
+    assert saved(change(jane, "TxDoc", d, issuer="Acme Inc"))["issuer"] == "Acme Inc"
+
+    g = make(jane, "TxDoc", bookId=b["id"], form="1099-INT").json()
+    assert remove(jane, "TxDoc", g).status_code == 200
+    gone = {"id": g["id"], "version": g["version"] + 1}
+    never = {"id": new_id("TxDoc"), "version": 1}
+    for record in (gone, never):
+        missing = (None, "not-found", "Not found", record["id"])
+        assert refusal(change(jane, "TxDoc", record, bookId=b["id"], form="W-2"), 404) == missing
+        assert refusal(remove(jane, "TxDoc", record), 404) == missing
+
+
+def test_a_filing_stays_in_its_book_and_never_amends_itself(couple):
+    # S8.15: a filing is of the book it was made in, and an amended return amends another.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    other = book(jane, 2025, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+
+    def refused(**kw):
+        r = change(jane, "Filng", f, **kw)
+        assert r.status_code == 422, r.text
+        return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+    assert refused(bookId=other["id"]) == [
+        ("bookId", "filing-fixed", "A filing stays in its book.")
+    ]
+    assert refused(form="1040-X", amendsId=f["id"]) == [
+        ("amendsId", "amends-itself", "A filing can't amend itself.")
+    ]
+
+
+def test_a_filing_changed_keeps_the_carried_figures_its_change_did_not_send(couple):
+    # S8.15: a change sends only what it changes; the figures carried to next year stay.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2025, [a_id])
+    carried = {"agi": "214380", "totalTax": "31920", "capitalLossLong": "2100"}
+    f = make(jane, "Filng", bookId=b["id"], carried=carried).json()
+
+    def figures(x):
+        return {k: v for k, v in x["carried"].items() if v is not None}
+
+    assert figures(f) == figures(saved(change(jane, "Filng", f, preparedBy="Pat")))
+    assert figures(f) != {}
+
+
+def test_a_federal_return_changed_into_an_amendment_settles_the_edits_made_anyway(server, couple):
+    # S8.15: a federal return made an amended one by a change, not only when made, settles
+    # the edits made anyway before it, by the filer who changed it.
+    from moolakata.store.entities.taxes import TaxBookChange
+
+    jane = couple[0]
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    add(jane, brk["id"], "10000.00", "2024-01-02", kind="deposit")
+    add(jane, brk["id"], "-1000.00", "2024-01-05", kind="buy", symbol="VTI", quantity="10",
+        price="100")  # fmt: skip
+    sale = add(jane, brk["id"], "1500.00", "2025-03-03", kind="sell", symbol="VTI",
+               quantity="10", price="150")  # fmt: skip
+    me = jane.get("/ui/api/session").json()["user"]["id"]
+    b = book(jane, 2025, [me])
+    federal = make(jane, "Filng", bookId=b["id"], form="1040", progress="filed",
+                   filedOn="2026-04-10").json()  # fmt: skip
+    saved(change(jane, "Txn", sale, confirm=True, amount="1600.00"))
+    x = make(jane, "Filng", bookId=b["id"], form="1040-X", dueDate="2026-04-15").json()
+
+    def settled():
+        with server.db.read(unscoped="test: the book's edits made anyway") as s:
+            rows = s.query(TaxBookChange).filter_by(bookId=b["id"]).all()
+            return [(c.settled, c.settledAt, c.settledById) for c in rows]
+
+    assert settled() == [(None, None, None)]
+    saved(change(jane, "Filng", x, amendsId=federal["id"]))
+    assert settled() == [("amended", T0, me)]
+
+
+def test_a_filings_change_asks_for_write_access_itself(server, couple):
+    # S10.3: a book shared to read changes nothing. The save's read of the filing refuses its
+    # reader first; the change asks for write access again itself, so it never changes a
+    # filing on a read alone.
+    from moolakata.errors import Problem
+    from moolakata.store.entities.taxes import Filing
+    from moolakata.store.entities.users import User
+    from moolakata.ui import save, taxes
+    from moolakata.ui.deps import Caller
+
+    jane, _, a_id, _ = couple
+    e_id = make_user(server, "erin").id
+    b = book(jane, 2026, [a_id])
+    assert share(jane, "tax-book", b["id"], users={e_id: "read"}).status_code == 200
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    with server.db.tx(user=e_id) as s:
+        ctx = save.Ctx(s, Caller(s.get(User, e_id), s, False), None, frozenset())
+        row = s.get(Filing, f["id"])
+        body = taxes.FilingRecord(**{**taxes._filing_current(ctx, row), "preparedBy": "Erin"})
+        with pytest.raises(Problem) as e:
+            taxes._filing_update(ctx, row, body)
+        assert (e.value.status, e.value.code) == (403, "read-only")
+    assert jane.get(f"/ui/api/tax-books/{b['id']}").json()["filings"][0]["preparedBy"] is None
+
+
+def test_a_filing_taken_off_records_who_took_it_off(server, couple):
+    # schema.md §4: a record taken off keeps who took it off.
+    from moolakata.store.entities.taxes import Filing
+
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    assert remove(jane, "Filng", f).status_code == 200
+    with server.db.read(unscoped="test: a filing taken off") as s:
+        assert s.get(Filing, f["id"]).deletedById == a_id
+
+
+def test_a_saved_filing_answers_with_its_own_live_documents(couple):
+    # S8.15, S8.16: a filing's save answers with the filing as read, its documents the live
+    # ones filed with it.
+    jane, _, a_id, _ = couple
+    b = book(jane, 2026, [a_id])
+    f = make(jane, "Filng", bookId=b["id"]).json()
+    kept = make(jane, "TxDoc", bookId=b["id"], direction="filed", form="Form 8606",
+                filingId=f["id"]).json()  # fmt: skip
+    gone = make(jane, "TxDoc", bookId=b["id"], direction="filed", form="Form 8879",
+                filingId=f["id"]).json()  # fmt: skip
+    assert remove(jane, "TxDoc", gone).status_code == 200
+    answer = saved(change(jane, "Filng", f, preparedBy="Pat"))
+    assert [(d["id"], d["form"]) for d in answer["documents"]] == [(kept["id"], "Form 8606")]
