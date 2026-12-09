@@ -705,3 +705,47 @@ Proof: `dongryphon/MoolaKata:48367982193`: killed 16, survived 1 (the one queued
 
 Doubts for the coordinator:
 1. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
+
+## Batch 45
+
+`moolakata/store/repos/ledger.py` `Ledger.replay` (21) and `load` (4), from the changes that stopped on memory or time, run one per job (pguerrant 48338439780, jobs store.n-1..95); the module's code is the same on the branch (`git diff 242f5840 HEAD` empty for `repos/ledger.py`).
+
+Files: `web/server/tests/test_repos_ledger_replay.py` (new, notes 42: `replay` at a day, through `ledger.load`: the lots as their rows say and the lot a sale picked, a later buy's lot not yet there; a traded account's snapshot counted at no day, a snapshot-only account's counted; a hifo wash sale whose replacement was bought before the loss sale, plain until the sale's day and carrying the $200 and the tacked holding period from that day on, the sale's disposal adjusted; the replacement in another account taking the loss into its basis, not in an IRA; a fund sold at average cost; a pair's carried-in lots); `web/server/tests/test_repos_ledger_load.py` (batch 37's, one test added: a raw ledger has no wash sales and its replacement keeps its bought basis). No stubs; records by hand in the `unscoped` session, wash sales by the real `washes.recompute`. Both files run in about 2 s on two workers, setup included.
+
+Counts (25): killed 17 (local), standing 0, queued 8, bug 0, still left 0.
+
+Killed (local) (17), all under "proof pending: memory" below: `Ledger.replay` 32, 33, 34, 35, 42, 43, 44, 45, 46, 47, 48, 49, 53, 55, 60, 62; `load` 17.
+
+Queued (8):
+- `xǁLedgerǁreplay__mutmut_50`: remove: the `or (x.transactionId is None and x.acquiredOn <= day)` clause: `Lot.transactionId` is NOT NULL (every lot is made by one, S2.2, and `lots.replay` refuses one without), so it is never true; the change differs otherwise only by taking in lots of transactions after the day, which `lots.replay` never reads (it reads lots only through the transactions replayed).
+- `xǁLedgerǁreplay__mutmut_51`: remove: as 50.
+- `xǁLedgerǁreplay__mutmut_52`: remove: as 50 (`<` in the never-true clause).
+- `xǁLedgerǁreplay__mutmut_56`: remove: `sale_at.get`'s default `(dt.date.max,)` is never used: `_load` makes `sale_at` from these same washes' sale ids (the FK keeps each sale's row), so every wash's sale is in it; `self.sale_at[w.saleId]` would do.
+- `xǁLedgerǁreplay__mutmut_58`: remove: as 56.
+- `x_load__mutmut_2`: mark: the default `_depth` sets how many accounts deep a chain of pairs is followed (`_carried_in`'s `depth > 4`), a limit chosen in code (notes 14), as batch 37's `x__carried_in__mutmut_53`.
+- `x_load__mutmut_8`: equivalent: the name of the session's read-once store; no other `read_once` kind (prices, positions, points, contracts) or session `info` key is named "XXledgersXX", so the ledgers are kept and found the same.
+- `x_load__mutmut_9`: equivalent: as 8 ("LEDGERS").
+
+Proof pending: memory (17; notes 44: these functions need the whole memory, so no normal proof was run; the coordinator proves them with per_job=1):
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_32
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_33
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_34
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_35
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_42
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_43
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_44
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_45
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_46
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_47
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_48
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_49
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_53
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_55
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_60
+moolakata.store.repos.ledger.xǁLedgerǁreplay__mutmut_62
+moolakata.store.repos.ledger.x_load__mutmut_17
+
+Proof: none run (notes 44). A scratch-copy trial (each change applied to a copy of the module imported ahead of the installed one; the unchanged copy passes, a broken copy fails) showed the 17 killed, each by a failing assertion or the code's own error in the expected test, and the 8 queued surviving.
+
+Doubts for the coordinator:
+1. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
