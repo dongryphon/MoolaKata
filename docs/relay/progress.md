@@ -150,3 +150,26 @@ Doubts:
 - `x__filers__mutmut_39` is killed by the inactive filer's place, John first. Today that holds because the unread name `"?"` sorts before "jane", not because John's sex is read (it isn't: his person is out of Jane's reach too, so he sorts as one of no known sex). The assertion is the rule (S10.10.7, men first) and stays right once the bug is fixed.
 - `test_a_confirmed_move_is_recorded_on_each_book_it_moved_by_its_writer` kills the `expire` changes by reading what the write made after its `db.tx` closed (`DetachedInstanceError` when expired), which is the rule `as_server`'s comment states ("what the request made is still read after its commit"). I didn't find a route that reads its records after its write commits on today's paths, which may be why the round showed them surviving.
 - The bug's reach: any reader who isn't an admin, for a book whose other filer was made inactive (Tax › books list, and `_one_a_year`'s refusal, "with ?"). A fix likely reads the filers' names and sex as the server (R3.14: the name and no more).
+
+## Batch 5
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main (242f5840), so nothing is stale.
+
+Files: `web/server/tests/test_taxbooks.py` (added `test_a_books_label_is_its_year_and_its_filers_first_names_joint_for_two`, a direct test of `_book_label` on a `TaxBook` and `Filer`s with full names, joint and single; note 33's two items: `#836` added to `test_a_filer_made_inactive_keeps_their_name_on_the_book`'s xfail reason, and added `test_an_amended_return_filed_before_its_original_is_refused_at_its_filing_day`, `xfail(strict=True, reason="walk: … (#842)")`: an amendment filed a day before its original is refused at `filedOn`, one filed the same day saves; it fails today at the 422). No stubs.
+
+Counts (6): killed 4, standing 0, queued 2, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__book_label__mutmut_4` (line 98, `split(" ")` → `split(None)`): shape: differs only for a name holding whitespace other than a plain space (a no-break space, an em space, U+2028 or U+0085), which the name check lets through (`people.CONTROL` is ASCII controls only); names are stripped, so a leading space can't happen and a run of spaces gives the same first word. Keep the plain space (a no-break space keeps "Mary Ann" together) and pin it, refuse or normalise such names, or split at any whitespace.
+- `moolakata.ui.taxes.x__row__mutmut_7` (line 104, `_book_label(None, …)`): remove: `_book_label` never reads its session parameter `s`.
+
+Killed: `x__book_label__mutmut_5` (a full name labels by its first word), `_9`, `_12`, `_14` (a single filer's book has no " (joint)" and nothing in its place). The World's users have one-word names, which is why the first-word split was never seen.
+
+Proof: `dongryphon/MoolaKata:48238174659`, killed 4, survived 2 (about 40 minutes). Every one counted killed shows killed; the 2 that survived are the 2 queued above.
+
+Doubts:
+
+- Tried each change first on a scratch copy of `src/moolakata` (notes items 1 and 30; the unchanged copy passed and a broken copy failed first, the copy deleted after): exactly the 4 counted killed were killed.
+- U+2028 (line separator) and U+0085 (next line) pass the name check though ONE_LINE's words ("on one line") suggest a name with them should be refused; that's the name check's (auth/people), not this lane's, and may be worth an issue.
+- #842's test asserts only the refusal's field (`filedOn`), not its code or words, since the walk named neither.
