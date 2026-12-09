@@ -749,3 +749,59 @@ Proof: none run (notes 44). A scratch-copy trial (each change applied to a copy 
 
 Doubts for the coordinator:
 1. Notes 36: no walk decision (#838–#842, #755) changes what this lane's earlier tests state, so nothing restated.
+
+## Batch 46
+
+`moolakata/store/repos/ledger.py` `_load` (19), `_carried_in` (2), `ensure_categories` (8) and `instrument` (4), from the changes that stopped on memory or time, run one per job (pguerrant 48338439780); the module's code is the same on the branch.
+
+Files (notes 44: `_load` and `instrument` added to batch 37's files): `web/server/tests/test_repos_ledger_load.py` (transactions by day then as made, stored out of order; a ledger's own live picks, holdings, anchors and imports, a deleted one of each and another account's anchor and import left out, anchors by day and imports as made; both with SQLite's `reverse_unordered_selects` off and on, notes 16a; a sale naming average cost in a first-in account averages its fund), `test_repos_ledger_instrument.py` (a deleted instrument not found by its symbol; one found by symbol keeps its CUSIP, or takes the file's when it has none; one named by nothing made as "?"), `test_repos_ledger_ensure_categories.py` (new: none added to a database with all; seven shipped ones deleted by hand, children of kept parents, a parent with its children, a parent alone, one with a tax tag, one of its own kind, are each added with name, kind, tag and parent, counted 7, the rest kept by id; then none). No stubs; records by hand in the `unscoped` session. The three files run in about 2 s on two workers.
+
+Counts (33): killed 28 (local), standing 0, queued 5, bug 0, still left 0.
+
+Killed (local) (28), all under "proof pending: memory" below: `_load` 4, 6, 7, 44, 53, 59, 62, 63, 69, 72, 73, 109, 110, and 103, 106, 153 (these three by batch 45's average-cost test and batch 37's raw carried-in test, written after the per-job run); `ensure_categories` 3, 6, 7, 26, 27, 28, 50, 52; `instrument` 26, 39, 64, and 14 (by batch 37's CUSIP test).
+
+Also queued beside a kill (notes 3), not counted again:
+- `x_ensure_categories__mutmut_6`, `_26`, `_27`, `_28`, `_50`, `_52`: remove: the count nothing reads: `runtime.py`, the one caller, and the test fixtures drop it; killed by a direct test of the function's result.
+
+Queued (5):
+- `x__load__mutmut_39`: equivalent: `if sale_ids` only saves a query: an empty `IN` matches no pick, so the query returns the `[]` the `else` gives.
+- `x__load__mutmut_89`: equivalent: `sale_at` stays as first set only when there are no wash sales, and every reader (`Ledger.replay`, `lots.replay`, `holdingcheck.held_on`, `ui/transactions.lot_choices`) reads it only for a wash sale (`lots.replay` as `sale_at or {}` / `sale_at is None or …`), so None reads as {}.
+- `x__load__mutmut_102`: equivalent: `averaged` stays as first set only when neither the account nor any of its transactions is at average cost, and it is read only for a sale whose method is average (`lots._transaction`), which then never happens (a pick makes it specific).
+- `x__carried_in__mutmut_2`: equivalent: a transaction other than a transfer in, taken in by `or`, can at most add a `carried_in` entry under its own id, which only `lots.replay` reads, and only for a transfer in; a transfer in without a partner goes under None, which matches no transfer out.
+- `x__carried_in__mutmut_8`: mark: the chain depth (`depth > 4`), a limit chosen in code (notes 14), as batch 37's `x__carried_in__mutmut_53`.
+
+Proof pending: memory (28; notes 44):
+moolakata.store.repos.ledger.x__load__mutmut_4
+moolakata.store.repos.ledger.x__load__mutmut_6
+moolakata.store.repos.ledger.x__load__mutmut_7
+moolakata.store.repos.ledger.x__load__mutmut_44
+moolakata.store.repos.ledger.x__load__mutmut_53
+moolakata.store.repos.ledger.x__load__mutmut_59
+moolakata.store.repos.ledger.x__load__mutmut_62
+moolakata.store.repos.ledger.x__load__mutmut_63
+moolakata.store.repos.ledger.x__load__mutmut_69
+moolakata.store.repos.ledger.x__load__mutmut_72
+moolakata.store.repos.ledger.x__load__mutmut_73
+moolakata.store.repos.ledger.x__load__mutmut_103
+moolakata.store.repos.ledger.x__load__mutmut_106
+moolakata.store.repos.ledger.x__load__mutmut_109
+moolakata.store.repos.ledger.x__load__mutmut_110
+moolakata.store.repos.ledger.x__load__mutmut_153
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_3
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_6
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_7
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_26
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_27
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_28
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_50
+moolakata.store.repos.ledger.x_ensure_categories__mutmut_52
+moolakata.store.repos.ledger.x_instrument__mutmut_14
+moolakata.store.repos.ledger.x_instrument__mutmut_26
+moolakata.store.repos.ledger.x_instrument__mutmut_39
+moolakata.store.repos.ledger.x_instrument__mutmut_64
+
+Proof: none run (notes 44). A scratch-copy trial (unchanged copy passes, a broken copy fails) with every `test_repos_ledger_*.py` file showed the 28 killed and the 5 queued surviving.
+
+Doubts for the coordinator:
+1. `ensure_categories` runs in the `server` fixture, so a change to it that raised would fail every test; none of the eight does (they survived the run), and each is killed by the new test's assertions.
+2. Notes 36: no walk decision changes what this lane's earlier tests state, so nothing restated.
