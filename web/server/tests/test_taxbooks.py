@@ -1958,6 +1958,7 @@ def test_a_book_shared_to_read_is_never_changed_nor_one_to_write_taken_off(serve
     b = saved(change(dave, "TaxBk", b, magi="150000.00"))
     r = remove(dave, "TaxBk", b)
     assert r.status_code == 403, r.text
+    # Today's words, odd for one who writes to the book (#868).
     assert [(e["field"], e["code"], e["message"], e["id"]) for e in r.json()["errors"]] == [
         (None, "read-only", "This tax book is shared with you to read.", b["id"])
     ]
