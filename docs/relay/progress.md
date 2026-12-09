@@ -480,3 +480,36 @@ Proof: `dongryphon/MoolaKata:48262019253`, success: killed 8, survived 2 (exactl
 Doubts for the coordinator:
 - `_note_viewed` 8: the hour is in no requirement (S11.8 says only that who viewed linked data is recorded), so the hour itself is tuning (notes 14); I pinned only the boundary, reading `_viewed`'s entry as kept an hour and then gone, an expiry from its instant on (notes 9, 18), at the real `VIEWED_EVERY`. If the owner reads the whole throttle as tuning, 8 becomes `mark:`.
 - `_note_viewed` 10: a session naming neither user nor why can write unchecked (schema.md §7.6 only refuses its reads). If the owner wants such a session refused outright, `Database._scope` would refuse it and 10 would then be killed by any viewed test; as the code is, `user=user_id` documents whose write it is.
+
+## Batch 47
+
+`links._copy` (28) and `links._incoming` (2), of `ui/links.py`. Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25).
+
+Files: `web/server/tests/test_links_copy_and_incoming.py` (new: `ui/links.py` had no file of this lane's; `test_links.py` is shared by the links lanes, notes 15).
+
+Counts (30): killed 27, standing 0, queued 3, bug 0, still left 0.
+
+Killed: by `test_a_links_copy_shows_its_key_its_items_and_who_unlocked_it_until_it_locks`
+(two active links: one with two items, its access key made through the admin's route and
+unlocked by Jane with its words, the copies' monotonic clock stubbed (the clock boundary, as
+`test_copies.py` does) and moved on ten minutes; the other with one item, no key. Settings ›
+Linked Servers read twice: each link's whole copy, the first unlocked by Jane at T0, made by Ada
+Admin, its own two items, 3000 seconds until it locks both times (an admin's look is no use of
+the copy, S11.9.4); the second empty and locked; `_copy` 11, 12, 15 to 18, 21, 24, 25, 28, 31,
+32, 43, 44, 50 to 52, 63, 66, 69 to 71, 73, 75),
+`test_a_links_copy_is_shown_while_it_is_active_or_paused` (active and paused have one, pending
+and ended none; `_copy` 4, 5) and
+`test_what_a_link_brings_in_is_listed_oldest_share_first_naming_its_people` (three shares made
+out of date order, read in both row orders (`reverse_unordered_selects`): each whole, the oldest
+first; `_incoming` 3). Tried first on a scratch copy (notes 1, 30; the unchanged copy passed, a
+broken one failed): these 27 failed, the 3 below passed.
+
+Queued:
+- `x__copy__mutmut_13`: equivalent: `for_person=None` for False: `Copies.get` reads it only as a truth value, so neither marks the copy used (as batch 45's `_household` 34).
+- `x__copy__mutmut_19`: equivalent: `if link.copyKeyById or True`: with no key's maker, `s.get(User, None)` answers None as the guard does (SQLAlchemy only warns, "fully NULL primary key identity cannot load any object"), as batch 35's 76.
+- `x__incoming__mutmut_10`: remove: the `or "[]"` on `LinkedItem.viewers` is never read: the column is NOT NULL and written only as `json.dumps` of a list, as batch 44's `_mine` 7.
+
+Proof: pending. `dongryphon/MoolaKata:48266751707` failed as a run, not in its outcomes: its job "stats 8 of 12" lost its hosted runner after 57 minutes ("The hosted runner lost communication with the server"), so no change was tried (missing 30). The counts above are from the scratch-copy trial until a proof runs.
+
+Doubts for the coordinator:
+- `sizeBytes` is compared with `copies.size` of the same folder (a module of the server, not stubbed), since the encrypted database's size on disk isn't a value the test can state on its own; no survivor of this batch rests on it.
