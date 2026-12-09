@@ -195,3 +195,40 @@ Doubts:
 - Tried each change first on scratch copies of `src/moolakata` (notes items 1 and 30; the unchanged copy passed and a broken copy failed first, the copies deleted after): all 43 were killed.
 - The bug's test asserts only the book against its filer. The Activity row (`Activity.createdAt`, also built from its own reading) is a second instant of the same save; I didn't put it in the xfail, not knowing whether notes 24's "everything one save records" takes in the Activity entry. If it does, add it to the same test.
 - Also seen, not a survivor: `_make_book` drops `carryoverShareShort` and `carryoverShareLong` sent with a new book (`BookRecord` takes them; only `_book_update` sets them), so a share typed when the book is made is lost without a refusal. It may be a bug (the save answers 200 with nulls) or a field the create form never sends; not tested here.
+
+## Batch 7
+
+Notes 25: `ui/taxes.py` is the same at 849031dd and MojoKata main, so nothing is stale. Notes 36: the walk decisions (#838 to #842, #755) change none of this lane's earlier tests other than #841 item 1, taken in below; nothing earlier was killed only through an old behaviour.
+
+Files: `web/server/tests/test_taxbooks.py`:
+- added `test_a_filer_on_a_book_of_the_year_is_refused_naming_its_other_filer_by_first_name`: John, renamed "John Quincy Doe", is named "John" in the refusal's words, with its field and code.
+- added `test_a_filers_one_book_a_year_leaves_aside_the_book_it_is_asked_for`: a direct test of `_one_a_year`'s `but` (notes 22: its caller asks only before the filer has accepted).
+- added `test_a_joint_book_copies_each_filers_last_year_once_their_live_rows_only`, with helper `_filed_separately`: two 2025 books filed separately, a 2024 book made after them, a row taken off since, and three dependents. The rows are laid out so that a `break` loses an account whichever book or row comes first, and `PRAGMA reverse_unordered_selects` makes no difference. It also checks each account's own `rowId` and `rowVersion` in this book (or `None`, 0), and the carried dependent's relation.
+- added `test_a_copy_from_last_year_names_the_dependents_it_left_out_from_each_book`: a direct test of `_from_last_year` on the joint book with John's acceptance set by hand (notes 3; see the `shape:` line).
+- Batch 6's `_made_from_last_year` now also carries Lisa, with her UTMA, from the 2025 book. The one-moment test pins the dependent's copied account row (kills `_54`).
+- Rulings: `test_a_new_book_is_made_in_the_moment_its_filers_are` now also asserts the copied dependent's row and the Activity entry, its reason `walk: … (#841)`. Added `test_a_book_made_with_its_carryover_shares_keeps_them`, `xfail(strict=True, reason="walk: a book made with its carryover shares keeps them (#846)")`. Both are outside the counts.
+
+The clock is stubbed through `monkeypatch`; everything else is real rows.
+
+Counts (31): killed 25, standing 0, queued 6, bug 0, still left 0.
+
+Queued:
+
+- `moolakata.ui.taxes.x__one_a_year__mutmut_17` (line 212, `split(" ")` → `split(None)`): shape: as batch 5's `x__book_label__mutmut_4`: it differs only for a name holding whitespace other than a plain space (#843's names).
+- `moolakata.ui.taxes.x__one_a_year__mutmut_25`, `_26` (line 213, the `" and "` separator's text): equivalent: a book has at most two filers, so the list of other filers holds one name at most and the separator is never placed.
+- `moolakata.ui.taxes.x__from_last_year__mutmut_13`, `_14` (line 226, the `as_server` reason's words): equivalent: unread text.
+- `moolakata.ui.taxes.x__acct__mutmut_3` (line 494, `if book_id` → always): remove: every caller (`_detail`'s accounts, left out and addable) passes the book's id, so the `book_id=None` default and the `else None` are never used.
+
+Also queued, though killed (notes item 3):
+
+- `moolakata.ui.taxes.x__from_last_year__mutmut_49` (line 249, `left +=` → `left =`): shape: two of last year's books come only with a joint book, whose copy waits for the second filer, and `accept` drops the names `_from_last_year` returns. Only a single filer's book shows them (the Create toast), and it has one book to copy. Killed by the direct test. Keep it as the function's statement, or see the doubts.
+
+Killed: `x__one_a_year__mutmut_5`, `_9` (the direct `but` test); `_16`, `_18`, `_19`, `_22`, `_24` (the other filer's first name); `_20`, `_21`, `_23`, `_27`, `_28`, `_29`, `_34`, `_35` (batch 6's single-filer refusal: field, code and words); `x__from_last_year__mutmut_30`, `_31`, `_36`, `x__dependent__mutmut_4`, `x__acct__mutmut_10`, `_11`, `_36` (the joint copy); `x__from_last_year__mutmut_48`, `_54` (one moment); `_49` (the direct names test).
+
+Proof: `dongryphon/MoolaKata:48249818495`, killed 25, survived 6 (about 55 minutes). Every one counted killed shows killed; the 6 that survived are the 6 queued above.
+
+Doubts:
+
+- I tried each change first on scratch copies of `src/moolakata` (notes items 1 and 30). The unchanged copy passed and a broken copy failed first, and the copies were deleted after. Exactly the 25 counted killed were killed.
+- A joint book's dependents left out (past a qualifying child's age) are never named to anyone. The copy runs when the second filer accepts, and `accept` returns a `BookRow` without them. S8.14.4 doesn't state the naming; only the Create toast (`web/ui/screens/taxes.js`) shows it, for a single filer's book. If the owner means them named on a joint book too (in the accept's answer, or in Activity), that's a gap, and `_49`'s `shape:` line goes.
+- The #841 xfail now also covers the copied dependent's own row (`TaxBookDependent.createdAt`). `dependents.carry_over` builds it without `now`, so it takes its own reading. That code is in `taxes/dependents.py`, which is lane 28's, stale module; the fix may land there.
