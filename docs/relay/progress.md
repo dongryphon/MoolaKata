@@ -542,3 +542,46 @@ Proof: `dongryphon/MoolaKata:48283292432`, success: killed 19, survived 2 (exact
 
 Doubts for the coordinator:
 - `_sent`'s docstring (via `_outgoing`) says it lists what this server sends, but it lists more than `serve.shared_items` sends: a share with a remote user set inactive (serve takes only `User.active`), and a gift plan for one of that server's own people (never crosses, S7.8.5). Neither is a survivor of this batch (no code to change), so I wrote no test; if the owner reads S11.7's "what flows each way" as exactly what is sent, both are bugs for #839 and an xfail test each would state them.
+
+## Batch 49
+
+`links._out` (20) and `links._problem` (11), of `ui/links.py`. Their code is the same at 849031dd and MojoKata main 45edfe7c (notes 25). Also batch 48's doubt, filed as #856 (below).
+
+Files: `web/server/tests/test_links_copy_and_incoming.py` (batch 47's file).
+
+Counts (31): killed 28, standing 1, queued 2, bug 0, still left 0.
+
+Killed: by `test_a_link_shows_its_peer_its_times_its_sync_and_its_people_there_by_name` (four
+hand-made links read through Settings › Linked Servers, each whole: an active one with every
+field set (peer, household, avatar, address, a real key's fingerprint, version, last answer,
+failing since, refusals both ways, a large change's day, bytes and total, broken), its code's
+expiry left from its join, and the peer's directory with Lisa, Maggie and Bart, emails and
+usernames, then Maggie removed there; an ended one with its end; an invited one whose code
+expires tomorrow and a requested one whose spent code would; read in both row orders
+(`reverse_unordered_selects`): the people by name, Bart then Lisa; `_out` 3, 17, 19 to 21, 27,
+29 to 31, 35, 63, 75 to 79, 83), `test_a_link_code_that_isnt_one_is_refused_at_the_code` (a code
+not starting mkl1. and a damaged one: 422 at `code`, in their words; `_problem` 15, 23, 25, 26,
+28, 29), `test_an_invitation_with_no_address_to_reach_this_server_is_refused_as_a_whole` (422
+`no-address` at no field, in its words; `_problem` 24) and
+`test_joining_a_server_that_doesnt_answer_is_refused_as_a_bad_gateway` (a code naming
+https://far.test on a network where no server answers (`linkpair.Wire` with none added, the
+outside boundary; the guard resolving to a LAN address as `linkpair` does): 502 `unreachable`
+at no field, naming the address; `_problem` 8, 10, 12, 13). Tried first on a scratch copy
+(notes 1, 30, 37; the unchanged copy passed, a broken one failed): these 28 failed, the 3 below
+passed.
+
+Standing:
+- `x__out__mutmut_7`: standing: filter: `User.deleted == false()` dropped from the link's people: the admin's session (`db.tx(user=c.id)`) reads users through the User access view, whose admins' part leaves out every deleted user (`NOT x."effectiveDeleted"`); Maggie, removed there, is still left out (the test above).
+
+Queued:
+- `x__out__mutmut_92`: remove: `_out`'s `srv=None` default and its `if srv is not None` guards are never used: every caller (`list_links`, `invite`, `join`, `_act`, `accept_certificate`) passes the server, so the copy is always worked out.
+- `x__out__mutmut_105`: remove: the same, for `outgoing`.
+
+#856 (batch 48's doubt): `test_a_share_with_a_remote_user_set_inactive_is_not_listed_as_sent` and `test_a_gift_plan_for_the_peers_own_person_is_not_listed_as_sent`, both xfail strict ("mutation bug: ... (#856)"), counted for no survivor: Homer set inactive there, an account shared with him and one with Bart, only Bart's listed; a gift plan for Grandma shared with Bart and one for Bart shared with Lisa, only Grandma's listed. Each fails on today's code for that reason alone (the extra entry), checked before marking.
+
+Proof: `dongryphon/MoolaKata:48289870974`, success: killed 28, survived 3 (exactly the 1 standing and 2 queued).
+
+Doubts for the coordinator:
+- `_out` 92, 105: the `srv=None` default reads as a way to show a link without its copy and outgoing list, but nothing calls it so; a direct `_out(s, link)` test would only pin "no server, no copy", which no requirement states, so I queued both `remove:` (notes 3) rather than kill them by such a test.
+- `_out` lists a remote user set inactive there among the link's people (no `User.active` filter), as the admin may want to see them; S11.3 says the peer sends only its active users, so such a user is only kept from an earlier directory. Not a survivor; no test pins it either way.
+- The join's unreachable test stubs the network (`linkpair.Wire` with no server added), the outside boundary, and sets the guard's resolver to a LAN address as `linkpair.make_server` does; nothing of the server is stubbed.
