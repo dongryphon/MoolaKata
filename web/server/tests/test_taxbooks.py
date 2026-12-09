@@ -1049,3 +1049,58 @@ def test_a_copy_from_last_year_names_the_dependents_it_left_out_from_each_book(s
             "Sam Doe",
             "Tom Doe",
         ]
+
+
+def test_a_filings_label_and_its_results_payment_read_as_written(couple):
+    # S8.15: a return is named by where and its form, an amended one marked so; its result's
+    # payment by account, day, payee and amount, a payment with no payee without a gap.
+    jane, _, a_id, _ = couple
+    bank = new_account(jane, name="Checking")
+    named = add(jane, bank["id"], "1240.00", "2026-03-18", payee="IRS TREAS 310")
+    bare = add(jane, bank["id"], "-310.00", "2026-04-14", payee="")
+    b = book(jane, 2025, [a_id])
+    filed = {"bookId": b["id"], "progress": "filed", "filedOn": "2026-03-02"}
+    r = make(jane, "Filng", **filed, form="1040", resultKind="refund", resultAmount="1240",
+             resultTransactionId=named["id"])  # fmt: skip
+    original = r.parent()["filings"][0]
+    make(jane, "Filng", **filed, form="1040-X", amendsId=original["id"])
+    make(jane, "Filng", **filed, jurisdiction="state", place="Utah", form="TC-40",
+         dueDate="2026-04-15", resultKind="owed", resultAmount="310",
+         resultTransactionId=bare["id"])  # fmt: skip
+    fs = jane.get(f"/ui/api/tax-books/{b['id']}").json()["filings"]
+    assert sorted((f["label"], f["resultPaid"]) for f in fs) == [
+        ("Federal · 1040", "Checking · Mar 18 · IRS TREAS 310 +1,240.00"),
+        ("Federal · 1040-X (amended)", None),
+        ("Utah · TC-40", "Checking · Apr 14 · -310.00"),
+    ]
+
+
+def test_a_documents_issuer_account_and_filing_read_as_written(couple):
+    # S8.16: a document names its issuer, the account it is about by id and name, and the
+    # filing it was filed with.
+    jane, _, a_id, _ = couple
+    brk = new_account(jane, name="Brokerage", type="brokerage")
+    b = book(jane, 2025, [a_id])
+    f = make(jane, "Filng", bookId=b["id"], form="1040").parent()["filings"][0]
+    make(jane, "TxDoc", bookId=b["id"], direction="filed", form="Reply", issuer="IRS",
+         accountId=brk["id"], filingId=f["id"])  # fmt: skip
+    make(jane, "TxDoc", bookId=b["id"], form="W-2", issuer="Acme Corp")
+    d = jane.get(f"/ui/api/tax-books/{b['id']}").json()
+
+    def shown(x):
+        return x["form"], x["issuer"], x["accountId"], x["accountName"], x["filingId"]
+
+    assert [shown(x) for x in d["filings"][0]["documents"]] == [
+        ("Reply", "IRS", brk["id"], "Brokerage", f["id"])
+    ]
+    assert [shown(x) for x in d["received"]] == [("W-2", "Acme Corp", None, None, None)]
+
+
+def test_a_federal_return_is_named_federal_whatever_place_it_holds():
+    # S8.15: a federal return is "Federal". A save stores no place for one; a direct test
+    # states the label's own rule on a hand-made row that holds one.
+    from moolakata.store.entities.taxes import Filing
+    from moolakata.ui.taxes import _label
+
+    f = Filing(id="Filng_1", bookId="TaxBk_1", jurisdiction="federal", place="Utah", form="1040")
+    assert _label(f) == "Federal · 1040"
