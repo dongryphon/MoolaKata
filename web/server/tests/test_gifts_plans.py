@@ -9,7 +9,7 @@ from conftest import make_user, sign_in
 from edits import change, make, remove, saved
 from test_accounts import add, new_account
 from test_gift_edges import _linked
-from test_gift_plan_save import doe, frozen, gift, plan, read, uid
+from test_gift_plan_save import doe, frozen, gift, person, plan, plans, read, uid
 from test_gifts import _delete
 
 from moolakata import clock, gifts
@@ -170,3 +170,94 @@ def test_the_cash_a_user_gave_is_their_own_spent_cash_gifts_of_the_year_shared_o
     assert remove(doe.jane, "Txn", next(x for x in items if x["id"] == t["id"])).status_code == 200
     assert given(doe.jane_id) == {doe.lisa: Decimal("365"), doe.bart: Decimal("15")}
     assert given(doe.john_id) == {doe.bart: Decimal("1000")}
+
+
+def test_a_plans_row_holds_each_budget_and_this_years_spending(doe):
+    """S7.7.4, S7.8.4: the plan's budget and each receiver's, as set; this year's spending is
+    every gift bought or given in it this year, summed."""
+    p = plan(doe.jane, [doe.lisa, doe.bart], "holiday", holiday="christmas", budget="400",
+             budgets=[{"personId": doe.lisa, "amount": "250"}])  # fmt: skip
+    inside = {"planId": p["id"], "people": [doe.lisa], "status": "given"}
+    gift(doe.jane, **inside, occasionYear=2026, cost="40")
+    gift(doe.jane, **{**inside, "status": "bought"}, occasionYear=2026, cost="60")
+    gift(doe.jane, **inside, occasionYear=2025, cost="7")
+    x = read(doe.jane, p["id"])
+    assert {b["personId"]: (b["year"], b["amount"]) for b in x["budgets"]} == {
+        None: (2026, "400.00"),
+        doe.lisa: (2026, "250.00"),
+    }
+    assert x["spent"] == "100.00"
+
+
+def test_plans_are_listed_by_their_next_date_then_undated_then_past(doe):
+    """S7.7: the plans with a date first, soonest first, whatever their names; then those
+    with none; then the past ones (S7.8.6)."""
+    bart = plan(doe.jane, [doe.bart])  # 2 March
+    lisa = plan(doe.jane, [doe.lisa])  # 20 October
+    undated = plan(doe.jane, [person(doe.jane, "Al Lee", "male")])
+    sam = person(doe.jane, "Sam Lee", "male", birthMonth=10, birthDay=12)
+    past = plan(doe.jane, [sam])
+    _delete(doe.jane, sam)
+    assert [x["id"] for x in plans(doe.jane)] == [lisa["id"], bart["id"], undated["id"], past["id"]]
+
+
+def _plan_refusals(**fields) -> list[tuple]:
+    from moolakata.ui import gifts as ui
+
+    body = ui.PlanRecord(
+        **{"occasion": "custom", "name": "Recital", "month": 5, "day": 2, **fields}
+    )
+    with pytest.raises(Problem) as e:
+        ui._plan_values(None, body)
+    return [(x.field, x.code, x.message) for x in e.value.errors]
+
+
+@pytest.mark.parametrize(
+    ("fields", "errors"),
+    [
+        (
+            {"occasion": "holiday", "holiday": "lent", "name": None, "month": None, "day": None},
+            [("holiday", "holiday-invalid", "One of the holidays.")],
+        ),
+        ({"name": "x" * 61}, [("name", "name-missing", "What the occasion is, up to 60.")]),
+        ({"name": "Two\nlines"}, [("name", "name-invalid", "ONE_LINE")]),
+        ({"month": 0}, [("month", "date-invalid", "A month and a day.")]),
+        ({"month": 4, "day": 31}, [("day", "day-invalid", "A day its month has.")]),
+        ({"year": 1899}, [("year", "year-invalid", "A year from 1900 to 2126.")]),
+        ({"leadDays": 121}, [("leadDays", "lead-invalid", "0 to 120 days.")]),
+    ],
+)
+def test_a_plans_own_fields_are_refused_at_each_in_words(frozen, fields, errors):
+    """R3.7, R3.11, S7.7.1: each refusal at its field, with the words the field shows."""
+    from moolakata import people
+
+    want = [(f, code, people.ONE_LINE if m == "ONE_LINE" else m) for f, code, m in errors]
+    assert _plan_refusals(**fields) == want
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"name": "x" * 60},
+        {"month": 1, "day": 31},
+        {"month": 12, "day": 31},
+        {"year": 1900},
+        {"year": 2126},
+    ],
+)
+def test_a_custom_plans_fields_take_each_bound(frozen, fields):
+    """S7.7.1: a name up to 60, any month's last day, a year from 1900 to a hundred on."""
+    from moolakata.ui import gifts as ui
+
+    body = {"occasion": "custom", "name": "Recital", "month": 5, "day": 2, **fields}
+    assert ui._plan_values(None, ui.PlanRecord(**body)) == {
+        "occasion": "custom",
+        "holiday": None,
+        "name": body["name"],
+        "month": body["month"],
+        "day": body["day"],
+        "year": body.get("year"),
+        "leadDays": 14,
+        "notes": None,
+        "includeReceipts": False,
+    }
