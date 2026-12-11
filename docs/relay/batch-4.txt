@@ -1,0 +1,35 @@
+# Lane 29 batch 4: 33 gifts survivors of the H1.29 closing run (main dfe1654b), from web/.dev/h1-29-lanes/gifts/survivors.json
+# functions: ui/gifts.py _givers_left (1), ui/gifts.py _put_pairs (3), ui/gifts.py _plan_create (6), ui/gifts.py _plan_editable (4), ui/gifts.py _plan_update (2), ui/gifts.py _ask_leaving (10), ui/gifts.py _named_sets (7)
+moolakata.ui.gifts.x__givers_left__mutmut_10	moolakata/ui/gifts.py	_givers_left	977	UserGroup.groupId.in_(groups), UserGroup.deleted == false() / ) → UserGroup.groupId.in_(groups), )
+moolakata.ui.gifts.x__put_pairs__mutmut_17	moolakata/ui/gifts.py	_put_pairs	995	if key not in want and not x.deleted: → if key not in want or not x.deleted:
+moolakata.ui.gifts.x__put_pairs__mutmut_21	moolakata/ui/gifts.py	_put_pairs	996	x.mark_deleted(by, now) → x.mark_deleted(by, None)
+moolakata.ui.gifts.x__put_pairs__mutmut_23	moolakata/ui/gifts.py	_put_pairs	996	x.mark_deleted(by, now) → x.mark_deleted(by, )
+moolakata.ui.gifts.x__plan_create__mutmut_3	moolakata/ui/gifts.py	_plan_create	1029	values = _plan_values(s, body) → values = _plan_values(None, body)
+moolakata.ui.gifts.x__plan_create__mutmut_26	moolakata/ui/gifts.py	_plan_create	1032	raise refuse("givers", "giver-self", "Whoever makes a plan is one of its givers.") → raise refuse("givers", "giver-self", None)
+moolakata.ui.gifts.x__plan_create__mutmut_34	moolakata/ui/gifts.py	_plan_create	1032	raise refuse("givers", "giver-self", "Whoever makes a plan is one of its givers.") → raise refuse("givers", "giver-self", "XXWhoever makes a plan is one of its givers.XX")
+moolakata.ui.gifts.x__plan_create__mutmut_35	moolakata/ui/gifts.py	_plan_create	1032	raise refuse("givers", "giver-self", "Whoever makes a plan is one of its givers.") → raise refuse("givers", "giver-self", "whoever makes a plan is one of its givers.")
+moolakata.ui.gifts.x__plan_create__mutmut_36	moolakata/ui/gifts.py	_plan_create	1032	raise refuse("givers", "giver-self", "Whoever makes a plan is one of its givers.") → raise refuse("givers", "giver-self", "WHOEVER MAKES A PLAN IS ONE OF ITS GIVERS.")
+moolakata.ui.gifts.x__plan_create__mutmut_45	moolakata/ui/gifts.py	_plan_create	1036	_write_sets(s, gp.id, body, c.id) → _write_sets(s, gp.id, body, None)
+moolakata.ui.gifts.x__plan_editable__mutmut_4	moolakata/ui/gifts.py	_plan_editable	1042	return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "write").plan → return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, None).plan
+moolakata.ui.gifts.x__plan_editable__mutmut_8	moolakata/ui/gifts.py	_plan_editable	1042	return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "write").plan → return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, ).plan
+moolakata.ui.gifts.x__plan_editable__mutmut_9	moolakata/ui/gifts.py	_plan_editable	1042	return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "write").plan → return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "XXwriteXX").plan
+moolakata.ui.gifts.x__plan_editable__mutmut_10	moolakata/ui/gifts.py	_plan_editable	1042	return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "write").plan → return gifts.plan_by_id(ctx.s, ctx.caller.id, record_id, "WRITE").plan
+moolakata.ui.gifts.x__plan_update__mutmut_8	moolakata/ui/gifts.py	_plan_update	1062	values = _plan_values(s, body) → values = _plan_values(None, body)
+moolakata.ui.gifts.x__plan_update__mutmut_23	moolakata/ui/gifts.py	_plan_update	1064	if c.id not in _givers_left(s, body.givers, body.giverGroups, set(body.receivers)): → if c.id not in _givers_left(s, body.givers, None, set(body.receivers)):
+moolakata.ui.gifts.x__ask_leaving__mutmut_15	moolakata/ui/gifts.py	_ask_leaving	1084	Gift.planId == gp.id, Gift.ownerId == ctx.caller.id, Gift.deleted == false() / ), → Gift.planId == gp.id, Gift.ownerId == ctx.caller.id, ),
+moolakata.ui.gifts.x__ask_leaving__mutmut_23	moolakata/ui/gifts.py	_ask_leaving	1092	them = "them" if len(mine) > 1 else "it" → them = "them" if (len(mine) > 1) and False else "it"
+moolakata.ui.gifts.x__ask_leaving__mutmut_25	moolakata/ui/gifts.py	_ask_leaving	1092	them = "them" if len(mine) > 1 else "it" → them = "XXthemXX" if len(mine) > 1 else "it"
+moolakata.ui.gifts.x__ask_leaving__mutmut_26	moolakata/ui/gifts.py	_ask_leaving	1092	them = "them" if len(mine) > 1 else "it" → them = "THEM" if len(mine) > 1 else "it"
+moolakata.ui.gifts.x__ask_leaving__mutmut_28	moolakata/ui/gifts.py	_ask_leaving	1092	them = "them" if len(mine) > 1 else "it" → them = "them" if len(mine) > 2 else "it"
+moolakata.ui.gifts.x__ask_leaving__mutmut_32	moolakata/ui/gifts.py	_ask_leaving	1093	stay = "These gifts of yours stay" if len(mine) > 1 else "This gift of yours stays" → stay = "These gifts of yours stay" if (len(mine) > 1) and False else "This gift of yours stays"
+moolakata.ui.gifts.x__ask_leaving__mutmut_34	moolakata/ui/gifts.py	_ask_leaving	1093	stay = "These gifts of yours stay" if len(mine) > 1 else "This gift of yours stays" → stay = "XXThese gifts of yours stayXX" if len(mine) > 1 else "This gift of yours stays"
+moolakata.ui.gifts.x__ask_leaving__mutmut_35	moolakata/ui/gifts.py	_ask_leaving	1093	stay = "These gifts of yours stay" if len(mine) > 1 else "This gift of yours stays" → stay = "these gifts of yours stay" if len(mine) > 1 else "This gift of yours stays"
+moolakata.ui.gifts.x__ask_leaving__mutmut_36	moolakata/ui/gifts.py	_ask_leaving	1093	stay = "These gifts of yours stay" if len(mine) > 1 else "This gift of yours stays" → stay = "THESE GIFTS OF YOURS STAY" if len(mine) > 1 else "This gift of yours stays"
+moolakata.ui.gifts.x__ask_leaving__mutmut_38	moolakata/ui/gifts.py	_ask_leaving	1093	stay = "These gifts of yours stay" if len(mine) > 1 else "This gift of yours stays" → stay = "These gifts of yours stay" if len(mine) > 2 else "This gift of yours stays"
+moolakata.ui.gifts.x__named_sets__mutmut_34	moolakata/ui/gifts.py	_named_sets	1112	("readers", users), → ("XXreadersXX", users),
+moolakata.ui.gifts.x__named_sets__mutmut_35	moolakata/ui/gifts.py	_named_sets	1112	("readers", users), → ("READERS", users),
+moolakata.ui.gifts.x__named_sets__mutmut_36	moolakata/ui/gifts.py	_named_sets	1113	("giverGroups", groups), → ("XXgiverGroupsXX", groups),
+moolakata.ui.gifts.x__named_sets__mutmut_37	moolakata/ui/gifts.py	_named_sets	1113	("giverGroups", groups), → ("givergroups", groups),
+moolakata.ui.gifts.x__named_sets__mutmut_38	moolakata/ui/gifts.py	_named_sets	1113	("giverGroups", groups), → ("GIVERGROUPS", groups),
+moolakata.ui.gifts.x__named_sets__mutmut_45	moolakata/ui/gifts.py	_named_sets	1115	out[f] = sorted(names.get(i, "someone") for i in values.get(f) or []) → out[f] = sorted(names.get(i, "XXsomeoneXX") for i in values.get(f) or [])
+moolakata.ui.gifts.x__named_sets__mutmut_46	moolakata/ui/gifts.py	_named_sets	1115	out[f] = sorted(names.get(i, "someone") for i in values.get(f) or []) → out[f] = sorted(names.get(i, "SOMEONE") for i in values.get(f) or [])

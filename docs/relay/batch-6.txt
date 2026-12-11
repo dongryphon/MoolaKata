@@ -1,0 +1,47 @@
+# Lane 29 batch 6: 45 gifts survivors of the H1.29 closing run (main dfe1654b), from web/.dev/h1-29-lanes/gifts/survivors.json
+# functions: ui/gifts.py _budget_values (25), ui/gifts.py _budget_said (1), ui/gifts.py _budget_editable (11), ui/gifts.py _budget_update (5), ui/gifts.py _set_pairs (3)
+moolakata.ui.gifts.x__budget_values__mutmut_7	moolakata/ui/gifts.py	_budget_values	1184	x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "write") → x = gifts.plan_by_id(s, ctx.caller.id, body.planId, None)
+moolakata.ui.gifts.x__budget_values__mutmut_11	moolakata/ui/gifts.py	_budget_values	1184	x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "write") → x = gifts.plan_by_id(s, ctx.caller.id, body.planId, )
+moolakata.ui.gifts.x__budget_values__mutmut_12	moolakata/ui/gifts.py	_budget_values	1184	x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "write") → x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "XXwriteXX")
+moolakata.ui.gifts.x__budget_values__mutmut_13	moolakata/ui/gifts.py	_budget_values	1184	x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "write") → x = gifts.plan_by_id(s, ctx.caller.id, body.planId, "WRITE")
+moolakata.ui.gifts.x__budget_values__mutmut_20	moolakata/ui/gifts.py	_budget_values	1186	e.append(FieldError("personId", "not-a-receiver", "One of the plan's receivers.")) → e.append(FieldError("personId", "not-a-receiver", None))
+moolakata.ui.gifts.x__budget_values__mutmut_29	moolakata/ui/gifts.py	_budget_values	1186	e.append(FieldError("personId", "not-a-receiver", "One of the plan's receivers.")) → e.append(FieldError("personId", "not-a-receiver", "XXOne of the plan's receivers.XX"))
+moolakata.ui.gifts.x__budget_values__mutmut_30	moolakata/ui/gifts.py	_budget_values	1186	e.append(FieldError("personId", "not-a-receiver", "One of the plan's receivers.")) → e.append(FieldError("personId", "not-a-receiver", "one of the plan's receivers."))
+moolakata.ui.gifts.x__budget_values__mutmut_31	moolakata/ui/gifts.py	_budget_values	1186	e.append(FieldError("personId", "not-a-receiver", "One of the plan's receivers.")) → e.append(FieldError("personId", "not-a-receiver", "ONE OF THE PLAN'S RECEIVERS."))
+moolakata.ui.gifts.x__budget_values__mutmut_36	moolakata/ui/gifts.py	_budget_values	1188	if not 1900 <= body.year <= last: → if not 1901 <= body.year <= last:
+moolakata.ui.gifts.x__budget_values__mutmut_37	moolakata/ui/gifts.py	_budget_values	1188	if not 1900 <= body.year <= last: → if not 1900 < body.year <= last:
+moolakata.ui.gifts.x__budget_values__mutmut_38	moolakata/ui/gifts.py	_budget_values	1188	if not 1900 <= body.year <= last: → if not 1900 <= body.year < last:
+moolakata.ui.gifts.x__budget_values__mutmut_42	moolakata/ui/gifts.py	_budget_values	1189	e.append(FieldError("year", "year-invalid", f"A year from 1900 to {last}.")) → e.append(FieldError("year", "year-invalid", None))
+moolakata.ui.gifts.x__budget_values__mutmut_57	moolakata/ui/gifts.py	_budget_values	1191	e.append(FieldError("amount", "amount-invalid", "Zero or more.")) → e.append(FieldError("amount", "amount-invalid", None))
+moolakata.ui.gifts.x__budget_values__mutmut_65	moolakata/ui/gifts.py	_budget_values	1191	e.append(FieldError("amount", "amount-invalid", "Zero or more.")) → e.append(FieldError("amount", "amount-invalid", "XXZero or more.XX"))
+moolakata.ui.gifts.x__budget_values__mutmut_66	moolakata/ui/gifts.py	_budget_values	1191	e.append(FieldError("amount", "amount-invalid", "Zero or more.")) → e.append(FieldError("amount", "amount-invalid", "zero or more."))
+moolakata.ui.gifts.x__budget_values__mutmut_67	moolakata/ui/gifts.py	_budget_values	1191	e.append(FieldError("amount", "amount-invalid", "Zero or more.")) → e.append(FieldError("amount", "amount-invalid", "ZERO OR MORE."))
+moolakata.ui.gifts.x__budget_values__mutmut_77	moolakata/ui/gifts.py	_budget_values	1197	GiftBudget.deleted == false(), → 
+moolakata.ui.gifts.x__budget_values__mutmut_83	moolakata/ui/gifts.py	_budget_values	1199	if body.personId is None → if (body.personId is None) and False
+moolakata.ui.gifts.x__budget_values__mutmut_86	moolakata/ui/gifts.py	_budget_values	1200	else GiftBudget.personId == body.personId, → else GiftBudget.personId != body.personId,
+moolakata.ui.gifts.x__budget_values__mutmut_92	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", None, 409)
+moolakata.ui.gifts.x__budget_values__mutmut_96	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", 409)
+moolakata.ui.gifts.x__budget_values__mutmut_97	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", "That year's budget is set already.", )
+moolakata.ui.gifts.x__budget_values__mutmut_102	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", "XXThat year's budget is set already.XX", 409)
+moolakata.ui.gifts.x__budget_values__mutmut_103	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", "that year's budget is set already.", 409)
+moolakata.ui.gifts.x__budget_values__mutmut_104	moolakata/ui/gifts.py	_budget_values	1204	raise refuse("year", "budget-twice", "That year's budget is set already.", 409) → raise refuse("year", "budget-twice", "THAT YEAR'S BUDGET IS SET ALREADY.", 409)
+moolakata.ui.gifts.x__budget_said__mutmut_9	moolakata/ui/gifts.py	_budget_said	1214	whose = f"{gifts.named(ctx.s, [b.personId])[b.personId].name}'s budget" → whose = None
+moolakata.ui.gifts.x__budget_editable__mutmut_9	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, None, "Not found")
+moolakata.ui.gifts.x__budget_editable__mutmut_10	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", None)
+moolakata.ui.gifts.x__budget_editable__mutmut_15	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "XXnot-foundXX", "Not found")
+moolakata.ui.gifts.x__budget_editable__mutmut_16	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "NOT-FOUND", "Not found")
+moolakata.ui.gifts.x__budget_editable__mutmut_17	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "XXNot foundXX")
+moolakata.ui.gifts.x__budget_editable__mutmut_18	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "not found")
+moolakata.ui.gifts.x__budget_editable__mutmut_19	moolakata/ui/gifts.py	_budget_editable	1235	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "NOT FOUND")
+moolakata.ui.gifts.x__budget_editable__mutmut_23	moolakata/ui/gifts.py	_budget_editable	1236	gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "write") → gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, None)
+moolakata.ui.gifts.x__budget_editable__mutmut_27	moolakata/ui/gifts.py	_budget_editable	1236	gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "write") → gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, )
+moolakata.ui.gifts.x__budget_editable__mutmut_28	moolakata/ui/gifts.py	_budget_editable	1236	gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "write") → gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "XXwriteXX")
+moolakata.ui.gifts.x__budget_editable__mutmut_29	moolakata/ui/gifts.py	_budget_editable	1236	gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "write") → gifts.plan_by_id(ctx.s, ctx.caller.id, b.planId, "WRITE")
+moolakata.ui.gifts.x__budget_update__mutmut_4	moolakata/ui/gifts.py	_budget_update	1246	raise refuse("planId", "budget-fixed", "A budget stays with its plan.") → raise refuse("planId", "budget-fixed", None)
+moolakata.ui.gifts.x__budget_update__mutmut_13	moolakata/ui/gifts.py	_budget_update	1246	raise refuse("planId", "budget-fixed", "A budget stays with its plan.") → raise refuse("planId", "budget-fixed", "XXA budget stays with its plan.XX")
+moolakata.ui.gifts.x__budget_update__mutmut_14	moolakata/ui/gifts.py	_budget_update	1246	raise refuse("planId", "budget-fixed", "A budget stays with its plan.") → raise refuse("planId", "budget-fixed", "a budget stays with its plan.")
+moolakata.ui.gifts.x__budget_update__mutmut_15	moolakata/ui/gifts.py	_budget_update	1246	raise refuse("planId", "budget-fixed", "A budget stays with its plan.") → raise refuse("planId", "budget-fixed", "A BUDGET STAYS WITH ITS PLAN.")
+moolakata.ui.gifts.x__budget_update__mutmut_23	moolakata/ui/gifts.py	_budget_update	1248	changed = any(getattr(b, k) != v for k, v in values.items()) → changed = None
+moolakata.ui.gifts.x__set_pairs__mutmut_21	moolakata/ui/gifts.py	_set_pairs	1467	if k not in ids_ and not x.deleted: → if k not in ids_ or not x.deleted:
+moolakata.ui.gifts.x__set_pairs__mutmut_25	moolakata/ui/gifts.py	_set_pairs	1468	x.mark_deleted(by, now) → x.mark_deleted(by, None)
+moolakata.ui.gifts.x__set_pairs__mutmut_27	moolakata/ui/gifts.py	_set_pairs	1468	x.mark_deleted(by, now) → x.mark_deleted(by, )

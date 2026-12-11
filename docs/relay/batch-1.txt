@@ -1,0 +1,47 @@
+# Lane 29 batch 1: 45 gifts survivors of the H1.29 closing run (main dfe1654b), from web/.dev/h1-29-lanes/gifts/survivors.json
+# functions: gifts/__init__.py _plans (2), gifts/__init__.py plan_by_id (12), gifts/__init__.py budgets_of (1), gifts/__init__.py _cash_given (15), gifts/__init__.py plan_years (7), ui/gifts.py _left_out (3), ui/gifts.py plan_row (5)
+moolakata.gifts.x__plans__mutmut_22	moolakata/gifts/__init__.py	_plans	143	former[gp.id] = _in_order(s, gp, former[gp.id]) → former[gp.id] = _in_order(None, gp, former[gp.id])
+moolakata.gifts.x__plans__mutmut_23	moolakata/gifts/__init__.py	_plans	143	former[gp.id] = _in_order(s, gp, former[gp.id]) → former[gp.id] = _in_order(s, None, former[gp.id])
+moolakata.gifts.x_plan_by_id__mutmut_1	moolakata/gifts/__init__.py	plan_by_id	156	s: Session, user_id: str, plan_id: str, need: Literal["read", "write"] = "read" → s: Session, user_id: str, plan_id: str, need: Literal["read", "write"] = "XXreadXX"
+moolakata.gifts.x_plan_by_id__mutmut_2	moolakata/gifts/__init__.py	plan_by_id	156	s: Session, user_id: str, plan_id: str, need: Literal["read", "write"] = "read" → s: Session, user_id: str, plan_id: str, need: Literal["read", "write"] = "READ"
+moolakata.gifts.x_plan_by_id__mutmut_14	moolakata/gifts/__init__.py	plan_by_id	163	gp = s.get(GiftPlan, plan_id) if perms is not None else None → gp = s.get(GiftPlan, plan_id) if (perms is not None) or True else None
+moolakata.gifts.x_plan_by_id__mutmut_24	moolakata/gifts/__init__.py	plan_by_id	164	if gp is None or (need == "write" and not perms.writable): → if gp is None or (need == "XXwriteXX" and not perms.writable):
+moolakata.gifts.x_plan_by_id__mutmut_25	moolakata/gifts/__init__.py	plan_by_id	164	if gp is None or (need == "write" and not perms.writable): → if gp is None or (need == "WRITE" and not perms.writable):
+moolakata.gifts.x_plan_by_id__mutmut_28	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, None, "Not found")
+moolakata.gifts.x_plan_by_id__mutmut_29	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", None)
+moolakata.gifts.x_plan_by_id__mutmut_34	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "XXnot-foundXX", "Not found")
+moolakata.gifts.x_plan_by_id__mutmut_35	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "NOT-FOUND", "Not found")
+moolakata.gifts.x_plan_by_id__mutmut_36	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "XXNot foundXX")
+moolakata.gifts.x_plan_by_id__mutmut_37	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "not found")
+moolakata.gifts.x_plan_by_id__mutmut_38	moolakata/gifts/__init__.py	plan_by_id	165	raise Problem(404, "not-found", "Not found") → raise Problem(404, "not-found", "NOT FOUND")
+moolakata.gifts.x_budgets_of__mutmut_11	moolakata/gifts/__init__.py	budgets_of	316	GiftBudget.planId.in_(plan_ids), GiftBudget.deleted == false() / ), → GiftBudget.planId.in_(plan_ids), ),
+moolakata.gifts.x__cash_given__mutmut_7	moolakata/gifts/__init__.py	_cash_given	574	.join(Transaction, Transaction.accountId == Account.id) → .join(Transaction, None)
+moolakata.gifts.x__cash_given__mutmut_9	moolakata/gifts/__init__.py	_cash_given	574	.join(Transaction, Transaction.accountId == Account.id) → .join(Transaction, )
+moolakata.gifts.x__cash_given__mutmut_5	moolakata/gifts/__init__.py	_cash_given	575	.where(Transaction.id == Gift.transactionId, Transaction.deletedAt.is_(None)) → .where(Transaction.id == Gift.transactionId, )
+moolakata.gifts.x__cash_given__mutmut_27	moolakata/gifts/__init__.py	_cash_given	580	.outerjoin(GiftPlan, GiftPlan.id == Gift.planId) → .outerjoin(GiftPlan, None)
+moolakata.gifts.x__cash_given__mutmut_29	moolakata/gifts/__init__.py	_cash_given	580	.outerjoin(GiftPlan, GiftPlan.id == Gift.planId) → .outerjoin(GiftPlan, )
+moolakata.gifts.x__cash_given__mutmut_41	moolakata/gifts/__init__.py	_cash_given	580	.outerjoin(GiftPlan, GiftPlan.id == Gift.planId) → .outerjoin(GiftPlan, GiftPlan.id != Gift.planId)
+moolakata.gifts.x__cash_given__mutmut_20	moolakata/gifts/__init__.py	_cash_given	582	Gift.deletedAt.is_(None), → 
+moolakata.gifts.x__cash_given__mutmut_21	moolakata/gifts/__init__.py	_cash_given	583	GiftPlan.deletedAt.is_(None), → 
+moolakata.gifts.x__cash_given__mutmut_23	moolakata/gifts/__init__.py	_cash_given	585	Gift.status.in_(SPENT), → 
+moolakata.gifts.x__cash_given__mutmut_24	moolakata/gifts/__init__.py	_cash_given	586	Gift.cost.is_not(None), → 
+moolakata.gifts.x__cash_given__mutmut_25	moolakata/gifts/__init__.py	_cash_given	587	Gift.occasionYear == year, / ) → )
+moolakata.gifts.x__cash_given__mutmut_50	moolakata/gifts/__init__.py	_cash_given	592	for r in s.execute(scoping.unscoped(q, "the cash a user gave, seen by them or not")) → for r in s.execute(scoping.unscoped(q, "XXthe cash a user gave, seen by them or notXX"))
+moolakata.gifts.x__cash_given__mutmut_51	moolakata/gifts/__init__.py	_cash_given	592	for r in s.execute(scoping.unscoped(q, "the cash a user gave, seen by them or not")) → for r in s.execute(scoping.unscoped(q, "THE CASH A USER GAVE, SEEN BY THEM OR NOT"))
+moolakata.gifts.x__cash_given__mutmut_62	moolakata/gifts/__init__.py	_cash_given	599	out[pid] += r.cost / max(len(whom[r.id]), 1) → out[pid] = r.cost / max(len(whom[r.id]), 1)
+moolakata.gifts.x__cash_given__mutmut_64	moolakata/gifts/__init__.py	_cash_given	599	out[pid] += r.cost / max(len(whom[r.id]), 1) → out[pid] += r.cost * max(len(whom[r.id]), 1)
+moolakata.gifts.x_plan_years__mutmut_7	moolakata/gifts/__init__.py	plan_years	614	gifts = readable(s, user_id, Gift.planId == x.id) → gifts = readable(s, user_id, )
+moolakata.gifts.x_plan_years__mutmut_16	moolakata/gifts/__init__.py	plan_years	616	years = {g.occasionYear for g, _ in gifts if g.status in SPENT and g.cost} | { → years = {g.occasionYear for g, _ in gifts if g.status in SPENT or g.cost} | {
+moolakata.gifts.x_plan_years__mutmut_33	moolakata/gifts/__init__.py	plan_years	627	continue → break
+moolakata.gifts.x_plan_years__mutmut_34	moolakata/gifts/__init__.py	plan_years	628	spent += g.cost → spent = g.cost
+moolakata.gifts.x_plan_years__mutmut_36	moolakata/gifts/__init__.py	plan_years	630	each[p] += g.cost / max(len(ps), 1) → each[p] = g.cost / max(len(ps), 1)
+moolakata.gifts.x_plan_years__mutmut_38	moolakata/gifts/__init__.py	plan_years	630	each[p] += g.cost / max(len(ps), 1) → each[p] += g.cost * max(len(ps), 1)
+moolakata.gifts.x_plan_years__mutmut_69	moolakata/gifts/__init__.py	plan_years	639	if p in x.receivers or p in each → if p in x.receivers or p not in each
+moolakata.ui.gifts.x__left_out__mutmut_1	moolakata/ui/gifts.py	_left_out	142	if not x.groups or not x.receivers: → if not x.groups and not x.receivers:
+moolakata.ui.gifts.x__left_out__mutmut_21	moolakata/ui/gifts.py	_left_out	153	UserGroup.groupId == gid, UserGroup.deleted == false() → UserGroup.deleted == false()
+moolakata.ui.gifts.x__left_out__mutmut_22	moolakata/ui/gifts.py	_left_out	153	UserGroup.groupId == gid, UserGroup.deleted == false() / ) → UserGroup.groupId == gid, )
+moolakata.ui.gifts.x_plan_row__mutmut_18	moolakata/ui/gifts.py	plan_row	171	holiday=gp.holiday, → holiday=None,
+moolakata.ui.gifts.x_plan_row__mutmut_19	moolakata/ui/gifts.py	plan_row	172	name=gp.name, → name=None,
+moolakata.ui.gifts.x_plan_row__mutmut_20	moolakata/ui/gifts.py	plan_row	173	month=gp.month, → month=None,
+moolakata.ui.gifts.x_plan_row__mutmut_21	moolakata/ui/gifts.py	plan_row	174	day=gp.day, → day=None,
+moolakata.ui.gifts.x_plan_row__mutmut_22	moolakata/ui/gifts.py	plan_row	175	year=gp.year, → year=None,
