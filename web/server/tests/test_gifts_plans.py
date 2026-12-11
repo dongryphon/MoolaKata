@@ -673,3 +673,124 @@ def test_a_save_is_answered_with_the_plan_saved_as_its_saver_holds_it(doe):
     p = plan(doe.jane, [doe.bart], notes="first")
     got = saved(change(doe.jane, "GfPln", p, notes="Likes kites"))
     assert (got["id"], got["notes"], got["access"]["writable"]) == (p["id"], "Likes kites", True)
+
+
+# ---- Its budgets (S7.7.4) ----
+
+
+def test_a_budgets_fields_are_refused_in_words(doe, frozen):
+    p = plan(doe.jane, [doe.lisa])
+    cases = [
+        ({"personId": doe.bart}, [("personId", "not-a-receiver", "One of the plan's receivers.")]),
+        ({"year": 1899}, [("year", "year-invalid", "A year from 1900 to 2126.")]),
+        ({"amount": "-1"}, [("amount", "amount-invalid", "Zero or more.")]),
+    ]
+    for fields, errors in cases:
+        r = make(doe.jane, "GfBdg", **{"planId": p["id"], "year": 2026, "amount": "10", **fields})
+        assert said(r) == errors, fields
+
+
+def test_a_budget_takes_any_year_from_1900_to_a_hundred_on(doe):
+    p = plan(doe.jane, [doe.lisa])
+    for year in (1900, 2126):
+        r = make(doe.jane, "GfBdg", planId=p["id"], year=year, amount="10")
+        assert r.status_code == 200, (year, r.text)
+
+
+def test_a_years_budget_is_set_once_for_the_plan_and_once_for_each_receiver(doe):
+    """S7.7.4: the year's budget, and each receiver's within it: Lisa's doesn't stop Bart's;
+    a second one for the same year and person is refused, in words, as a clash (409)."""
+    p = plan(
+        doe.jane,
+        [doe.lisa, doe.bart],
+        "holiday",
+        holiday="christmas",
+        budget="400",
+        budgets=[{"personId": doe.lisa, "amount": "250"}],
+    )
+    r = make(doe.jane, "GfBdg", planId=p["id"], year=2026, personId=doe.bart, amount="100")
+    assert r.status_code == 200, r.text
+    for who in (None, doe.lisa):
+        r = make(doe.jane, "GfBdg", planId=p["id"], year=2026, personId=who, amount="5")
+        assert (r.status_code, said(r)) == (
+            409,
+            [("year", "budget-twice", "That year's budget is set already.")],
+        )
+
+
+def test_a_deleted_budget_leaves_its_year_free(doe):
+    """S7.7.4: a budget deleted holds no year. Read as the server, so that the check alone, not
+    the session's scoping, says so."""
+    from types import SimpleNamespace
+
+    from moolakata.ui import gifts as ui
+
+    p = plan(doe.jane, [doe.lisa], budget="100")
+    assert remove(doe.jane, "GfBdg", p["budgets"][0]).status_code == 200
+    body = ui.GiftBudgetRecord(planId=p["id"], year=2026, amount="50")
+    with doe.server.db.read(unscoped="test: the check alone") as s:
+        ctx = SimpleNamespace(s=s, caller=SimpleNamespace(id=doe.jane_id))
+        assert ui._budget_values(ctx, body) == {
+            "personId": None,
+            "year": 2026,
+            "amount": Decimal("50"),
+        }
+
+
+def test_a_budget_change_is_in_activity_naming_whose_and_from_when(doe):
+    """S7.8.8, R3.8: a receiver's budget set and changed: whose and from when, never the
+    amount."""
+    p = plan(doe.jane, [doe.lisa])
+    b = make(doe.jane, "GfBdg", planId=p["id"], personId=doe.lisa, year=2027, amount="50")
+    assert b.status_code == 200, b.text
+    saved(change(doe.jane, "GfBdg", b.json(), amount="60"))
+    from test_gift_edges import texts
+
+    entry = "Jane set Lisa Doe's budget from 2027 of the gift plan Lisa Doe's birthday"
+    assert texts(doe.jane, plan=p["id"])[:2] == [entry] * 2
+
+
+def test_a_budget_stays_with_its_plan_in_words(doe):
+    p = plan(doe.jane, [doe.lisa], budget="100")
+    other = plan(doe.jane, [doe.bart])
+    r = change(doe.jane, "GfBdg", p["budgets"][0], planId=other["id"])
+    assert said(r) == [("planId", "budget-fixed", "A budget stays with its plan.")]
+
+
+def test_a_budget_deleted_is_not_found(doe):
+    """S13.8.11: a budget gone is not found to change. Read as the server, so that the check
+    alone, not the session's scoping, says so."""
+    from types import SimpleNamespace
+
+    from moolakata.ui import gifts as ui
+
+    p = plan(doe.jane, [doe.lisa], budget="100")
+    assert remove(doe.jane, "GfBdg", p["budgets"][0]).status_code == 200
+    with doe.server.db.read(unscoped="test: the check alone") as s:
+        ctx = SimpleNamespace(s=s, caller=SimpleNamespace(id=doe.jane_id))
+        with pytest.raises(Problem) as e:
+            ui._budget_editable(ctx, p["budgets"][0]["id"])
+    assert (e.value.status, e.value.code, e.value.detail) == (404, "not-found", "Not found")
+
+
+def test_a_gifts_people_taken_off_and_put_on_carry_the_saves_one_moment(doe, monkeypatch):
+    """S7.8.8, schema.md §2: Lisa taken off a gift and Bart put on in one save carry its one
+    moment; Al, taken off before, stays taken off when and by whom he was."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.education import GiftPerson
+
+    al = person(doe.jane, "Al Doe", "male")
+    g = gift(doe.jane, people=[doe.lisa, al])
+    g = saved(change(doe.jane, "Gift", g, people=[doe.lisa]))
+    ticks = iter(T0 + dt.timedelta(hours=1, microseconds=i) for i in range(10**6))
+    monkeypatch.setattr(clock, "now", lambda: next(ticks))
+    saved(change(doe.jane, "Gift", g, people=[doe.bart]))
+    monkeypatch.setattr(clock, "now", lambda: T0)
+    with doe.server.db.read(unscoped="test: the gift's people") as s:
+        rows = {
+            x.personId: x for x in s.scalars(select(GiftPerson).where(GiftPerson.giftId == g["id"]))
+        }
+    lisa, bart, al_ = rows[doe.lisa], rows[doe.bart], rows[al]
+    assert (lisa.deletedAt, lisa.deletedById) == (bart.createdAt, doe.jane_id)
+    assert bart.createdAt > T0 and (al_.deletedAt, al_.deletedById) == (T0, doe.jane_id)
