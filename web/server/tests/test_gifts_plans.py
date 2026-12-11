@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 from conftest import make_user, sign_in
-from edits import change, make, remove, saved
+from edits import change, make, new_id, remove, saved
 from test_accounts import add, new_account
 from test_gift_edges import _linked
 from test_gift_plan_save import doe, frozen, gift, person, plan, plans, read, uid
@@ -82,8 +82,7 @@ def test_a_giver_group_leaves_out_only_its_own_members_who_receive(doe, admin_cl
 def test_a_giver_who_leaves_is_answered_with_the_plans_live_budgets(doe):
     """S7.7.4, S7.7.5: John leaves; the answer, read as the server, holds the budget still set
     (2025's), never the one deleted since (2026's)."""
-    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id], budget="100",
-             budgetYear=2025)  # fmt: skip
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id], budget="100", budgetYear=2025)
     later = make(doe.jane, "GfBdg", planId=p["id"], year=2026, amount="300")
     assert remove(doe.jane, "GfBdg", later.json()).status_code == 200
     left = saved(change(doe.john, "GfPln", read(doe.john, p["id"]), givers=[doe.jane_id]))
@@ -106,14 +105,26 @@ def test_a_plans_years_count_its_spent_gifts_shared_among_their_people(doe):
     gift(doe.jane, **inside, people=[doe.lisa], occasionYear=2026, cost="40")
     gift(doe.jane, **inside, people=[doe.lisa], occasionYear=2026, cost="60", description="B")
     gift(doe.jane, **inside, people=[doe.lisa, doe.bart], occasionYear=2027, cost="30")
-    gift(doe.jane, **{**inside, "status": "planned"}, people=[doe.lisa], occasionYear=2030,
-         cost="999")  # fmt: skip
+    gift(
+        doe.jane,
+        **{**inside, "status": "planned"},
+        people=[doe.lisa],
+        occasionYear=2030,
+        cost="999",
+    )
     gift(doe.jane, **inside, people=[doe.lisa], occasionYear=2031)
     gift(doe.jane, people=[doe.lisa], status="given", occasionYear=2028, cost="5")
     _delete(doe.jane, doe.bart)
     years = doe.jane.get(f"/ui/api/gift-plans/{p['id']}/years").json()["items"]
-    got = [(y["year"], y["spent"], y["budget"], [(r["person"]["name"], r["spent"])
-            for r in y["receivers"]]) for y in years]  # fmt: skip
+    got = [
+        (
+            y["year"],
+            y["spent"],
+            y["budget"],
+            [(r["person"]["name"], r["spent"]) for r in y["receivers"]],
+        )
+        for y in years
+    ]
     assert got == [
         (2026, "100.00", None, [("Lisa Doe", "100.00")]),
         (2027, "30.00", None, [("Lisa Doe", "15.00"), ("Bart Doe", "15.00")]),
@@ -134,8 +145,13 @@ def test_the_cash_a_user_gave_is_their_own_spent_cash_gifts_of_the_year_shared_o
     assert share(doe.jane, "account", card["id"], users={doe.john_id: "write"}).status_code == 200
     t = add(doe.jane, card["id"], "-1000.00", "2026-10-01", payee="Cheque")
     cash = {"cash": True, "status": "given", "occasionYear": 2026}
-    xmas = plan(doe.jane, [doe.lisa, doe.bart], "holiday", holiday="christmas",
-                givers=[doe.jane_id, doe.john_id])  # fmt: skip
+    xmas = plan(
+        doe.jane,
+        [doe.lisa, doe.bart],
+        "holiday",
+        holiday="christmas",
+        givers=[doe.jane_id, doe.john_id],
+    )
     # Two more live plans: a gift is in its own plan alone.
     plan(doe.jane, [doe.lisa])
     plan(doe.jane, [doe.bart])
@@ -150,8 +166,7 @@ def test_the_cash_a_user_gave_is_their_own_spent_cash_gifts_of_the_year_shared_o
     dropped = gift(doe.jane, **cash, people=[doe.bart], cost="500")
     assert remove(doe.jane, "Gift", dropped).status_code == 200
     gift(doe.jane, **cash, planId=gone["id"], people=[doe.lisa], cost="300")
-    gift(doe.john, **cash, planId=xmas["id"], people=[doe.bart], cost="1000",
-         transactionId=t["id"])  # fmt: skip
+    gift(doe.john, **cash, planId=xmas["id"], people=[doe.bart], cost="1000", transactionId=t["id"])
     # A plan deleted while a gift in it is not: nothing deletes one so, so it is made by hand.
     from moolakata.store.entities.education import GiftPlan
 
@@ -175,8 +190,14 @@ def test_the_cash_a_user_gave_is_their_own_spent_cash_gifts_of_the_year_shared_o
 def test_a_plans_row_holds_each_budget_and_this_years_spending(doe):
     """S7.7.4, S7.8.4: the plan's budget and each receiver's, as set; this year's spending is
     every gift bought or given in it this year, summed."""
-    p = plan(doe.jane, [doe.lisa, doe.bart], "holiday", holiday="christmas", budget="400",
-             budgets=[{"personId": doe.lisa, "amount": "250"}])  # fmt: skip
+    p = plan(
+        doe.jane,
+        [doe.lisa, doe.bart],
+        "holiday",
+        holiday="christmas",
+        budget="400",
+        budgets=[{"personId": doe.lisa, "amount": "250"}],
+    )
     inside = {"planId": p["id"], "people": [doe.lisa], "status": "given"}
     gift(doe.jane, **inside, occasionYear=2026, cost="40")
     gift(doe.jane, **{**inside, "status": "bought"}, occasionYear=2026, cost="60")
@@ -261,3 +282,160 @@ def test_a_custom_plans_fields_take_each_bound(frozen, fields):
         "notes": None,
         "includeReceipts": False,
     }
+
+
+# ---- Its receivers, givers and readers, each refused at its field (S7.7.1, S7.7.5, S7.8.5) ----
+
+
+def said(r) -> list[tuple[str, str, str]]:
+    """A save's refusals with the words each field shows (R3.7)."""
+    assert r.status_code in (403, 404, 409, 422), r.text
+    return [(e["field"], e["code"], e["message"]) for e in r.json()["errors"]]
+
+
+def test_a_plans_receivers_are_refused_in_words(doe):
+    """S7.7.1: a birthday is one person's, a wedding anniversary a married couple's, any other
+    plan one or more people up to 50; someone not here is refused."""
+    couple = "The couple: two people married to each other."
+    cases = [
+        ("birthday", [], [("receivers", "receivers-count", "Whose birthday it is: one person.")]),
+        ("wedding", [doe.lisa], [("receivers", "receivers-count", couple)]),
+        ("wedding", [doe.lisa, doe.bart, doe.john_p], [("receivers", "receivers-count", couple)]),
+        ("wedding", [doe.lisa, doe.bart], [("receivers", "wedding-couple", couple)]),
+        (
+            "holiday",
+            [],
+            [("receivers", "receivers-count", "Who it is for: one or more people, up to 50.")],
+        ),
+        ("birthday", [new_id("Persn")], [("receivers", "not-found", "Someone not here.")]),
+    ]
+    for occasion, receivers, errors in cases:
+        extra = {"holiday": "christmas"} if occasion == "holiday" else {}
+        r = make(doe.jane, "GfPln", occasion=occasion, receivers=receivers, **extra)
+        assert said(r) == errors, (occasion, receivers)
+
+
+@pytest.mark.parametrize(("count", "refused_count"), [(50, False), (51, True)])
+def test_a_plan_is_for_up_to_50_people(doe, count, refused_count):
+    """S7.7.1: up to 50 receivers; people not here are refused one by one, beside the count."""
+    receivers = [new_id("Persn") for _ in range(count)]
+    r = make(doe.jane, "GfPln", occasion="holiday", holiday="christmas", receivers=receivers)
+    codes = [code for _, code, _ in said(r)]
+    assert (codes.count("not-found"), "receivers-count" in codes) == (count, refused_count)
+
+
+def test_receivers_with_gifts_here_are_named_and_only_this_plans_live_gifts_count(doe):
+    """S7.7.1: Lisa and Bart have gifts in Christmas, so neither is taken away, and the refusal
+    names both; Al's only gift here was deleted, and his gift in another plan is that plan's,
+    so he goes."""
+    al = person(doe.jane, "Al Doe", "male")
+    xmas = plan(doe.jane, [doe.lisa, doe.bart, al], "holiday", holiday="christmas")
+    other = plan(doe.jane, [al])
+    gift(doe.jane, planId=xmas["id"], people=[doe.lisa])
+    gift(doe.jane, planId=xmas["id"], people=[doe.bart])
+    assert (
+        remove(doe.jane, "Gift", gift(doe.jane, planId=xmas["id"], people=[al])).status_code == 200
+    )
+    gift(doe.jane, planId=other["id"], people=[al])
+    r = change(doe.jane, "GfPln", xmas, receivers=[al])
+    names = " and ".join(n for _, n in sorted([(doe.lisa, "Lisa Doe"), (doe.bart, "Bart Doe")]))
+    assert said(r) == [
+        (
+            "receivers",
+            "receiver-has-gifts",
+            f"{names} have gifts in this plan: make them for the others first.",
+        ),
+    ]
+    p = saved(change(doe.jane, "GfPln", xmas, receivers=[doe.lisa, doe.bart]))
+    assert p["receivers"] == sorted([doe.lisa, doe.bart], key={doe.lisa: "L", doe.bart: "B"}.get)
+
+
+def test_a_plans_givers_and_readers_are_refused_in_words(doe, admin_client):
+    """S7.7.5, S7.8.5: a giver is an active user of this household, a giver group an active
+    group of it, a linked reader an active user of a linked server; someone not here is
+    refused at their field."""
+    me = uid(admin_client)
+    off = make(admin_client, "Group", name="Off", memberIds=[], active=False).json()["id"]
+    cases = [
+        (
+            {"givers": [doe.jane_id, new_id("User")]},
+            [("givers", "giver-invalid", "A user of this household.")],
+        ),
+        (
+            {"readers": [new_id("User")]},
+            [("readers", "reader-invalid", "A user of a linked server.")],
+        ),
+        ({"readers": [doe.john_id]}, [("readers", "reader-invalid", "A user of a linked server.")]),
+    ]
+    for fields, errors in cases:
+        r = make(doe.jane, "GfPln", receivers=[doe.lisa], **fields)
+        assert said(r) == errors, fields
+    # An admin reads the inactive groups too: still no giver group.
+    r = make(admin_client, "GfPln", receivers=[doe.lisa], givers=[me], giverGroups=[off])
+    assert said(r) == [("giverGroups", "group-invalid", "A group of this household.")]
+
+
+def test_a_plan_never_goes_to_a_server_one_of_its_receivers_is_a_user_of_in_words(doe):
+    """S7.8.5: Lisa is a user of Ann's server, so a plan for her has no reader there."""
+    from moolakata.store.entities.users import User
+
+    there = _linked(doe.server, "ann", "lisa")
+    with doe.server.db.tx(unscoped="test: Lisa is their user") as s:
+        s.get(User, there["lisa"]).personId = doe.lisa
+    r = make(doe.jane, "GfPln", receivers=[doe.lisa], readers=[there["ann"]])
+    assert said(r) == [
+        (
+            "readers",
+            "reader-receives",
+            "Someone this plan is for is a user of Ann's server: a plan never goes there.",
+        ),
+    ]
+
+
+def test_a_plan_with_no_giver_but_receivers_is_refused_in_words(doe, admin_client):
+    solo = make(admin_client, "Group", name="Just John", memberIds=[doe.john_id]).json()["id"]
+    r = make(doe.jane, "GfPln", receivers=[doe.john_p], givers=[], giverGroups=[solo])
+    assert said(r) == [("givers", "givers-missing", "At least one giver, who isn't a receiver.")]
+
+
+def test_givers_and_readers_gone_since_stay_and_those_after_them_are_still_checked(doe):
+    """R3.14: John and Ann, gone since, stay named; a giver or reader named after them who
+    isn't one is still refused."""
+    from moolakata.store.entities.users import User
+
+    there = _linked(doe.server, "ann")
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id], readers=[there["ann"]])
+    with doe.server.db.tx(unscoped="test: they go") as s:
+        s.get(User, doe.john_id).active = False
+        s.get(User, there["ann"]).active = False
+    r = change(
+        doe.jane,
+        "GfPln",
+        p,
+        givers=[doe.jane_id, doe.john_id, new_id("User")],
+        readers=[there["ann"], new_id("User")],
+    )
+    assert said(r) == [
+        ("givers", "giver-invalid", "A user of this household."),
+        ("readers", "reader-invalid", "A user of a linked server."),
+    ]
+
+
+def test_receivers_are_people_the_caller_sees_or_the_plan_names_already(doe, server):
+    """R3.14: Pat, Dave's private person, is no one Jane may make a receiver; once a plan names
+    Pat, saving it keeps Pat whoever saves it. Read as the server, so that the check alone,
+    not the session's scoping, says so."""
+    from types import SimpleNamespace
+
+    from moolakata.ui import gifts as ui
+
+    make_user(server, "dave", sex="male")
+    dave = sign_in(server, "dave")
+    pat = person(dave, "Pat Roe", private=True)
+    body = ui.PlanRecord(occasion="birthday", receivers=[pat], givers=[doe.jane_id])
+    with server.db.read(unscoped="test: the check alone") as s:
+        ctx = SimpleNamespace(s=s, caller=SimpleNamespace(id=doe.jane_id))
+        with pytest.raises(Problem) as e:
+            ui._plan_sets(ctx, body, {}, None)
+        assert [(x.field, x.code) for x in e.value.errors] == [("receivers", "not-found")]
+        assert ui._plan_sets(ctx, body, {"receivers": [pat]}, None) is None
