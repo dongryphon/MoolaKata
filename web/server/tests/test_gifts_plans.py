@@ -2,6 +2,7 @@
 its own fields and the sets it names, its spending per year against its budgets, the money a
 user gave each person, and what a giver who leaves is answered with."""
 
+import datetime as dt
 from decimal import Decimal
 
 import pytest
@@ -9,7 +10,7 @@ from conftest import make_user, sign_in
 from edits import change, make, new_id, remove, saved
 from test_accounts import add, new_account
 from test_gift_edges import _linked
-from test_gift_plan_save import doe, frozen, gift, person, plan, plans, read, uid
+from test_gift_plan_save import T0, doe, frozen, gift, person, plan, plans, read, uid
 from test_gifts import _delete
 
 from moolakata import clock, gifts
@@ -439,3 +440,167 @@ def test_receivers_are_people_the_caller_sees_or_the_plan_names_already(doe, ser
             ui._plan_sets(ctx, body, {}, None)
         assert [(x.field, x.code) for x in e.value.errors] == [("receivers", "not-found")]
         assert ui._plan_sets(ctx, body, {"receivers": [pat]}, None) is None
+
+
+def asks(r) -> list[tuple[str, str]]:
+    assert r.status_code == 409 and r.json()["code"] == "confirm-needed", r.text
+    return [(a["code"], a["message"]) for a in r.json()["asks"]]
+
+
+# ---- Its givers saved, and one who leaves (S7.7.5, S7.8.1) ----
+
+
+def test_whoever_makes_a_plan_is_one_of_its_givers_in_words(doe):
+    r = make(doe.jane, "GfPln", receivers=[doe.lisa], givers=[doe.john_id])
+    assert said(r) == [("givers", "giver-self", "Whoever makes a plan is one of its givers.")]
+
+
+def test_a_former_member_of_a_giver_group_gives_no_more(doe, admin_client):
+    """S7.7.5: a group's members while they are in it: John has left Family. Read as the
+    server, so that the check alone, not the session's scoping, says so."""
+    from moolakata.ui import gifts as ui
+
+    fam = make(admin_client, "Group", name="Family", memberIds=[doe.jane_id, doe.john_id])
+    g = next(
+        x for x in admin_client.get("/ui/api/groups").json()["items"] if x["id"] == fam.json()["id"]
+    )
+    saved(change(admin_client, "Group", g, memberIds={"add": [], "remove": [doe.john_id]}))
+    with doe.server.db.read(unscoped="test: the check alone") as s:
+        assert ui._givers_left(s, [], [g["id"]], set()) == {doe.jane_id}
+
+
+def test_a_giver_set_taken_off_keeps_who_took_it_off_and_when(doe, monkeypatch):
+    """S7.8.8, schema.md §2: John taken off by Jane stays taken off by her when Dave saves the
+    plan later; what one save takes off and puts on carries its one moment."""
+    from sqlalchemy import select
+
+    from moolakata.store.entities.education import GiftPlanGiver
+
+    make_user(doe.server, "dave", sex="male")
+    dave = sign_in(doe.server, "dave")
+    dave_id = uid(dave)
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id])
+    ticks = iter(T0 + dt.timedelta(hours=1, microseconds=i) for i in range(10**6))
+    monkeypatch.setattr(clock, "now", lambda: next(ticks))
+    saved(change(doe.jane, "GfPln", read(doe.jane, p["id"]), givers=[doe.jane_id, dave_id]))
+    monkeypatch.setattr(clock, "now", lambda: T0 + dt.timedelta(hours=2))
+    saved(change(dave, "GfPln", read(dave, p["id"]), notes="Loves horses"))
+
+    with doe.server.db.read(unscoped="test: the plan's givers") as s:
+        rows = {
+            g.userId: g
+            for g in s.scalars(select(GiftPlanGiver).where(GiftPlanGiver.planId == p["id"]))
+        }
+    john, added = rows[doe.john_id], rows[dave_id]
+    assert (john.deletedById, john.deletedAt) == (doe.jane_id, added.createdAt)
+    assert added.createdAt > T0 and added.deletedAt is None
+
+
+def test_a_givers_gifts_are_named_when_they_leave_in_words(doe):
+    """S7.8.1, S7.8.5: leaving asks first, naming the leaver's gifts in the plan, one or more."""
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id])
+    gift(doe.john, planId=p["id"], people=[doe.lisa], description="Kite")
+    r = change(doe.john, "GfPln", read(doe.john, p["id"]), givers=[doe.jane_id])
+    assert asks(r) == [
+        (
+            "leave-gifts",
+            "This gift of yours stays with the plan, and you no longer see it: “Kite”. Take it out "
+            "of the plan first to keep it.",
+        )
+    ]
+    gift(doe.john, planId=p["id"], people=[doe.lisa], description="Drum")
+    r = change(doe.john, "GfPln", read(doe.john, p["id"]), givers=[doe.jane_id])
+    assert asks(r) == [
+        (
+            "leave-gifts",
+            "These gifts of yours stay with the plan, and you no longer see them: “Drum” and "
+            "“Kite”. Take them out of the plan first to keep them.",
+        )
+    ]
+
+
+def test_a_giver_through_a_group_changes_the_plan_unasked(doe, admin_client):
+    """S7.7.5: Dave gives through Cousins alone; changing the plan is no leaving, so it asks
+    nothing about his gift in it."""
+    make_user(doe.server, "dave", sex="male")
+    dave = sign_in(doe.server, "dave")
+    cousins = make(admin_client, "Group", name="Cousins", memberIds=[uid(dave)]).json()["id"]
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id], giverGroups=[cousins])
+    gift(dave, planId=p["id"], people=[doe.lisa], description="Kite")
+    assert saved(change(dave, "GfPln", read(dave, p["id"]), notes="Kites"))["notes"] == "Kites"
+
+
+def test_a_leaver_is_never_asked_about_a_gift_of_theirs_already_deleted(doe):
+    """S7.8.1: only the gifts still in the plan. Read as the server, so that the check alone,
+    not the session's scoping, says so."""
+    from types import SimpleNamespace
+
+    from moolakata.store.entities.education import GiftPlan
+    from moolakata.ui import gifts as ui
+
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id])
+    g = gift(doe.john, planId=p["id"], people=[doe.lisa])
+    assert remove(doe.john, "Gift", g).status_code == 200
+    asked_ = []
+    with doe.server.db.read(unscoped="test: the check alone") as s:
+        ctx = SimpleNamespace(
+            s=s, caller=SimpleNamespace(id=doe.john_id), ask=lambda code, words: asked_.append(code)
+        )
+        ui._ask_leaving(ctx, s.get(GiftPlan, p["id"]))
+    assert asked_ == []
+
+
+def test_a_plans_giver_groups_and_readers_changed_are_named_in_activity(doe, admin_client):
+    """S7.8.8: by name, what they were and became."""
+    from test_gift_edges import texts
+
+    there = _linked(doe.server, "ann")
+    fam = make(admin_client, "Group", name="Family", memberIds=[doe.jane_id]).json()["id"]
+    p = plan(doe.jane, [doe.lisa])
+    saved(change(doe.jane, "GfPln", p, giverGroups=[fam], readers=[there["ann"]]))
+    assert texts(doe.jane, plan=p["id"])[0] == (
+        "Jane changed the giver groups from none to Family and the linked readers from none to "
+        "Ann of the gift plan Lisa Doe's birthday"
+    )
+
+
+def test_a_linked_reader_changes_neither_a_plan_nor_its_budgets(doe):
+    """S7.8.5: a linked server's user reads a plan they are named for, and changes nothing of
+    it."""
+    from types import SimpleNamespace
+
+    from moolakata.ui import gifts as ui
+
+    there = _linked(doe.server, "ann")
+    p = plan(doe.jane, [doe.lisa], readers=[there["ann"]], budget="100")
+    body = ui.GiftBudgetRecord(planId=p["id"], year=2027, amount="50")
+    with doe.server.db.read(user=there["ann"]) as s:
+        ctx = SimpleNamespace(s=s, caller=SimpleNamespace(id=there["ann"]))
+        for attempt in (
+            lambda: ui._plan_editable(ctx, p["id"]),
+            lambda: ui._budget_values(ctx, body),
+            lambda: ui._budget_editable(ctx, p["budgets"][0]["id"]),
+        ):
+            with pytest.raises(Problem) as e:
+                attempt()
+            assert e.value.status == 404
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="mutation bug: Activity names a giver the saver no longer sees (inactive) as "
+    "'someone', though an entry names whoever the plan named (R3.14, S7.8.8)",
+)
+def test_a_giver_taken_off_after_they_went_inactive_is_named_in_activity(doe):
+    """R3.14, S7.8.8: John, inactive since, is taken off the givers; the entry names him."""
+    from test_gift_edges import texts
+
+    from moolakata.store.entities.users import User
+
+    p = plan(doe.jane, [doe.lisa], givers=[doe.jane_id, doe.john_id])
+    with doe.server.db.tx(unscoped="test: John goes") as s:
+        s.get(User, doe.john_id).active = False
+    saved(change(doe.jane, "GfPln", read(doe.jane, p["id"]), givers=[doe.jane_id]))
+    assert texts(doe.jane, plan=p["id"])[0] == (
+        "Jane changed the givers from Jane, John to Jane of the gift plan Lisa Doe's birthday"
+    )
