@@ -604,3 +604,72 @@ def test_a_giver_taken_off_after_they_went_inactive_is_named_in_activity(doe):
     assert texts(doe.jane, plan=p["id"])[0] == (
         "Jane changed the givers from Jane, John to Jane of the gift plan Lisa Doe's birthday"
     )
+
+
+# ---- Deleting a plan, and the answer to a save (S7.7.5) ----
+
+
+@pytest.mark.parametrize(
+    ("count", "words"),
+    [
+        (1, "1 gift is in this plan: it is deleted with it."),
+        (2, "2 gifts are in this plan: they are deleted with it."),
+    ],
+)
+def test_deleting_a_plan_asks_first_naming_how_many_gifts_go_with_it(doe, count, words):
+    p = plan(doe.jane, [doe.lisa])
+    for n in range(count):
+        gift(doe.jane, planId=p["id"], people=[doe.lisa], description=f"Gift {n}")
+    r = remove(doe.jane, "GfPln", read(doe.jane, p["id"]))
+    assert asks(r) == [("plan-gifts", words)]
+
+
+def test_a_plan_and_its_gifts_are_deleted_at_one_moment(doe, monkeypatch):
+    """schema.md §2: one save, one moment: the plan and the gifts that go with it."""
+    from moolakata.store.entities.education import Gift, GiftPlan
+
+    p = plan(doe.jane, [doe.lisa])
+    ids_ = [gift(doe.jane, planId=p["id"], people=[doe.lisa], description=d)["id"] for d in "AB"]
+    ticks = iter(T0 + dt.timedelta(hours=1, microseconds=i) for i in range(10**6))
+    monkeypatch.setattr(clock, "now", lambda: next(ticks))
+    assert remove(doe.jane, "GfPln", read(doe.jane, p["id"]), confirm=True).status_code == 200
+    monkeypatch.setattr(clock, "now", lambda: T0)
+    with doe.server.db.read(unscoped="test: the deleted rows") as s:
+        at = s.get(GiftPlan, p["id"]).deletedAt
+        stamps = [(s.get(Gift, i).deletedAt, s.get(Gift, i).deletedById) for i in ids_]
+    assert at > T0 and stamps == [(at, doe.jane_id)] * 2
+
+
+def test_a_deleted_gift_in_a_plan_is_not_asked_about_nor_deleted_again(doe):
+    """S7.7.5: only the gifts still in the plan go with it. Read as the server, so that the
+    check alone, not the session's scoping, says so."""
+    from types import SimpleNamespace
+
+    from moolakata.store.entities.education import Gift, GiftPlan
+    from moolakata.ui import gifts as ui
+
+    p = plan(doe.jane, [doe.lisa])
+    g = gift(doe.jane, planId=p["id"], people=[doe.lisa])
+    assert remove(doe.jane, "Gift", g).status_code == 200
+    asked_ = []
+    with doe.server.db.tx(unscoped="test: the check alone") as s:
+        gone = s.get(Gift, g["id"]).deletedAt
+        ctx = SimpleNamespace(
+            s=s, caller=SimpleNamespace(id=doe.john_id), ask=lambda code, words: asked_.append(code)
+        )
+        ui._plan_delete(ctx, s.get(GiftPlan, p["id"]))
+        assert (asked_, s.get(Gift, g["id"]).deletedAt, s.get(Gift, g["id"]).deletedById) == (
+            [],
+            gone,
+            doe.jane_id,
+        )
+        s.rollback()
+
+
+def test_a_save_is_answered_with_the_plan_saved_as_its_saver_holds_it(doe):
+    """S13.8.11: the answer is the plan saved, never another the saver gives in, with what the
+    saver may do with it."""
+    plan(doe.jane, [doe.lisa])  # sooner, so first in the list
+    p = plan(doe.jane, [doe.bart], notes="first")
+    got = saved(change(doe.jane, "GfPln", p, notes="Likes kites"))
+    assert (got["id"], got["notes"], got["access"]["writable"]) == (p["id"], "Likes kites", True)
