@@ -35,3 +35,152 @@ Proof: dongryphon/MoolaKata:48901811034: killed 3 (`_bare` 5, `user_of` 5, `Grap
 38), survived 19 (the queued, as expected). Every-test names left out (14).
 
 Doubts: none.
+
+## Batch 1
+
+Files: `test_alerts.py` (two tests' data changed: an alert resolved meanwhile and opened last,
+read first; the summary's passed-over users renamed to sit between two sent in name order),
+`test_server_wiring.py`, `test_category_merge.py`, `test_certs.py`, `test_figures.py`,
+`test_mail.py` (the folder's listing order stood in for: a `Path` subclass whose `glob` lists
+the unreadable entry first), `test_mcp.py`, `test_middleware.py`, `test_net.py`.
+
+Counts (40): killed 21 (17 proven, 4 killed (local), proof pending: memory), standing 0,
+queued 19, bug 0, still left 0.
+
+Killed: `evaluate` 70; `daily_summaries` 54, 77; `Server.import_cap` 16, 17; `plan` 49;
+`own_key_read` 25; `combine` 63; `empty_periods` 7, 8; `expire_written` 31; `_answer` 9, 12
+(NaN/infinity refused), 17, 20, 21 (content type); `system_resolver` 8.
+
+Proof pending: memory (killed (local), every-test, left out of the proof names):
+`xǁSecurityHeadersǁ__call____mutmut_34`, `xǁBodyLimitǁ__call____mutmut_144`,
+`xǁSessionCookieǁ__call____mutmut_42`, `xǁSessionCookieǁ__call____mutmut_44`.
+
+Queued (19):
+- `categories.x_loan_parts__mutmut_11`: equivalent: the lookup reads only the budget parts' keys; the `builtIn` filter only narrows the read.
+- `events.xǁBrokerǁ__init____mutmut_4`: equivalent: `stopping` is read only as `not broker.stopping`; None and False read alike.
+- `exactjson.x_unmark_bytes__mutmut_2`: equivalent: the `\u0000` test is a shortcut; the pattern matches nothing in bytes without it.
+- `ids.x_decode__mutmut_6`: equivalent: differs only for an id starting "X", the tool's placeholder text (note 13b); "X" is no id letter, refused by the loop after.
+- `listener.x_self_signed__mutmut_82`: equivalent: BasicConstraints' critical flag on a leaf, which RFC 5280 leaves open (note 18).
+- `listener.x_run__mutmut_13`: mark: the 1-second allowance for a repeated signal is a tuning value no requirement names (already `# pragma: no mutate` on its constant); its bound is no rule (note 14).
+- `mcp.x__answer__mutmut_4`, `_5`: equivalent: None reads as False for `ensure_ascii` and `allow_nan`.
+- `mcp.x__answer__mutmut_6`, `_10`: equivalent: JSON whitespace (default separators); every reader parses the same value.
+- `mcp.x__answer__mutmut_8`, `_11`: equivalent: `ensure_ascii` true writes `é` for `é`; every JSON reader reads the same text.
+- `mcp.x__answer__mutmut_22`: equivalent: a media type is read in any case (RFC 9110 §8.3.1); the test reads it lowered (note 18).
+- `middleware.xǁAddressRangesǁ__call____mutmut_36`: equivalent: "XXXX" (placeholder, note 13b) is no address either; both fail the range check.
+- `middleware.xǁBodyLimitǁ__init____mutmut_7`: equivalent: a stand-in session lookup answering 0 or None is no user either way (`if user`).
+- `middleware.xǁBodyLimitǁ__call____mutmut_101`: equivalent: placeholder (note 13b); `who` is read only for uploads and bodies past 64 KB, never with this value.
+- `net.x_system_resolver__mutmut_4`, `net.xǁGuardǁcheck__mutmut_26`: remove: the resolver's port changes no address `getaddrinfo` answers for a TCP connection; drop the `port` parameter from `Resolver`.
+- `net.xǁ_Decodedǁ__iter____mutmut_29`: equivalent: the raw-deflate retry runs only on the first piece (`first`), when `size` is 0, so `max - size` and `max + size` agree.
+
+Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 30 names: killed 17, survived 13 (the queued). Every-test names left out.
+
+Doubts:
+- Two existing tests' data changed rather than new tests added (`test_alerts.py`: an alert opened last, resolved meanwhile; the daily summary's passed-over users renamed so each sits between two sent in name order, as the users are now read by a declared sorting).
+- A first proof run, dongryphon/MoolaKata:48901161130, was cancelled when batch 2's run was dispatched on the same branch (the workflow's per-ref concurrency); its names were proven in the run above.
+
+## Batch 3
+
+Files: `test_people_edges.py`, `test_ratelimit_window.py`, `test_sandbox.py` (the prctl test
+calls the real kernel with two calls that change nothing: clearing the ambient capabilities a
+test process holds none of, and a seccomp program of no instructions, refused for its length
+before anything is installed; `not_dumpable`'s test stands in for the C library and
+`resource.setrlimit`, the OS boundary, so the test's process keeps its core dumps and stays
+dumpable).
+
+Counts (48): killed 27 (26 proven, 1 killed (local), proof pending: memory), standing 0,
+queued 21, bug 0, still left 0.
+
+Killed: `Graph._joined` 8; `Window.clear` 1, 2, 3; `_prctl` 3, 6, 14, 15, 17, 20;
+`not_dumpable` 1–13, 15, 16, 17 (16). The no-tests ones now have tests in the tests' process.
+
+Proof pending: memory (killed (local), every-test): `ratelimit.xǁWindowǁ_sweep__mutmut_1`
+(lapsed keys swept once a window, not at every hit: a clock started at 1000, as a monotonic one
+is, tells them apart).
+
+Queued (21), and beside a kill:
+- `ratelimit.xǁWindowǁclear__mutmut_1`, `_2`, `_3` (killed): remove: `Window.clear` is called nowhere in `src/`.
+- `people.tree.xǁGraphǁrelations__mutmut_303`, `_305`: equivalent: only entered relations (all rank 99) take the default place, so it never meets another place in a comparison.
+- `ratelimit.x_address_key__mutmut_4`: equivalent: "" and "XXXX" (placeholder, note 13b) are both no address; each falls back to the host as given.
+- `reimbursements.x_marked__mutmut_35`, `_37`: equivalent: SQLAlchemy infers the join from the one foreign key between `Split` and `Transaction`: the same condition.
+- `reimbursements.x_marked__mutmut_56`: equivalent: the payments are looked up only for these marks; the filter only narrows the read.
+- `reimbursements.x_offers__mutmut_21`, `_28`: equivalent: a deposit of 0 or less leaves nothing free (`f > 0` drops it after).
+- `reimbursements.x_offers__mutmut_61`: equivalent: deposits equal to what is awaited already sort first by the first key; the second key only differs among them, alike for all.
+- `sandbox.x__prctl__mutmut_1`: remove: `_prctl`'s `arg` default is used by no caller in `src/` (each passes its argument).
+- `sandbox.x_not_dumpable__mutmut_14`: equivalent: `_prctl(PR_SET_DUMPABLE, )` passes `arg`'s default, 0.
+- `sandbox.x__filter__mutmut_34`, `_35`, `_46`, `_47`, `_57`, `_58`, `_78`, `_79`, `_144`, `_145`: equivalent: a jump offset on a non-jump BPF instruction (a load or a return), which the kernel ignores (note 18).
+
+Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 46 names: killed 26, survived 20 (the queued). Every-test names left out.
+
+Doubts:
+- The `_prctl` test reaches the real kernel in the test's process (Linux only, as the module is): clearing ambient capabilities and a seccomp program of no instructions, which changes nothing; a CI off Linux would need it skipped.
+
+## Batch 4
+
+Files: `test_sandbox.py` (the C library stood in for, so the test's own process installs no
+filter; each prctl recorded as the kernel would get it, the seccomp program read through its
+pointer during the call; `platform.machine` stood in for to pick each machine).
+
+Counts (45): killed 41, standing 0, queued 4, bug 0, still left 0. These were no-tests: they
+now have tests in the tests' process.
+
+Killed: `no_network` 1–16, 21–45.
+
+Queued (4):
+- `sandbox.x_no_network__mutmut_17`, `_18`, `_19`, `_20`: equivalent: a ctypes Structure's field names are Python's alone; the layout the kernel reads (an unsigned short, then a pointer) is the same.
+
+Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 45 names: killed 41, survived 4 (the queued). Every-test names left out.
+
+Doubts: none.
+
+## Batch 5
+
+Files: `test_sandbox.py` (Landlock's calls stood in for through the C library, so the test's
+process gives up nothing: the ruleset a real descriptor of /dev/null, each rule read as the
+kernel reads it, its descriptor named by its path from /proc/self/fd).
+
+Counts (93): killed 88, standing 0, queued 5, bug 0, still left 0. These were no-tests: they
+now have tests in the tests' process.
+
+Killed: `read_only` 1–9, 11–23, 26–58, 61–93.
+
+Queued (5):
+- `sandbox.x_read_only__mutmut_10`: equivalent: `struct.pack("q", FS_ALL_V1)` and `"Q"` write the same bytes for a value below 2**63.
+- `sandbox.x_read_only__mutmut_59`, `_60`: equivalent: `"=qi"` and `"=QI"` write the same bytes for rights below 2**63 and a descriptor of 0 or more.
+- `sandbox.x_read_only__mutmut_24`, `_25`: equivalent: differ only for a ruleset numbered 0, which the worker never gets: its standard input is its pipe (`receipts/reading.py`, `stdin=PIPE`), so descriptor 0 is always taken.
+
+Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 93 names: killed 88, survived 5 (the queued). Every-test names left out.
+
+Doubts: none.
+
+## Batch 6
+
+Files: `test_tags_records.py`, `test_activity_text.py`, `test_conventions.py` (`_rate_in`'s
+check built in the test as well, since `Rate` and `ResetRate` are built at import, where no
+change runs; `IdOf` built in the test, as the existing schema test does).
+
+Counts (42): killed 21 (20 proven, 1 killed (local), proof pending: memory), standing 0,
+queued 21, bug 0, still left 0.
+
+Killed: `_changes` 11, 12; `_rate_in` 1–9 (no tests before); `IdOf` 1–6, 17; and
+`ui.categories._names` 2, 3, which I had queued as unread text (note 4): the proof shows a
+test reaches that reason (not one of this lane's), so they count killed.
+
+Proof pending: memory (killed (local), every-test): `tags.x_of__mutmut_19` (a deleted tag on
+no item, its link left live by hand: a second guard, note 22).
+
+Queued (21):
+- `settings.x_section__mutmut_18`: equivalent: the answer is built for the section's keys alone; the key filter only narrows the read.
+- `sharing.x_portfolio_accounts__mutmut_14`, `_16`: equivalent: the join inferred from the one foreign key is the same condition.
+- `static.x_router__mutmut_2`: equivalent: `include_in_schema=None` reads as False.
+- `tags.x_owned__mutmut_13`: equivalent: only the named tags are read out of `found`; the id filter only narrows the read.
+- `tags.x_of__mutmut_21`, `_23`, `tags.x_set_on__mutmut_15`, `_17`: equivalent: the join inferred from the one foreign key is the same condition.
+- `tags.x_set_on__mutmut_19`: equivalent: `select(entity, None)` reads a null column the loop drops (`for row, _`).
+- `tasks.xǁTasksǁ_launch__mutmut_3`: equivalent: `requested` is read only by `task.requested or ...`; None and False read alike.
+- `ui.activity.x_render__mutmut_17`, `_19`, `_69`, `_77`: equivalent: "XXXX" (placeholder, note 13b) names no record, as "" names none.
+- `ui.activity.x_render__mutmut_63`, `_65`, `_71`, `_73`: remove: every writer of a share entry records `granteeKind` and `granteeId` (`ui/sharing.py`, `dev/seed_sharing.py`), so the defaults are never read (the docstring says none needs one).
+- `ui.activity.x__filtered__mutmut_13`: equivalent: ids carry their table's prefix, so only a gift plan's entries name a plan's id.
+- `ui.conventions.xǁExactRouteǁget_route_handler__mutmut_15`: equivalent: "XXXX" (placeholder, note 13b), like "", holds no "json".
+
+Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 37 names: killed 20, survived 17 (the queued). Every-test names left out.
+
+Doubts: none.
