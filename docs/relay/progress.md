@@ -41,3 +41,23 @@ Notes: `_plan_values` is tested directly (note 2): every refusal with its words 
 Proof: `dongryphon/MoolaKata:48898779873`: killed 31, survived 5 (the queued ones above).
 
 Doubts: none.
+
+## Batch 3
+
+Files: `web/server/tests/test_gifts_plans.py`.
+
+Counts: killed 62, standing 0, queued 5, bug 0, still left 0 (67).
+
+Queued:
+- `moolakata.ui.gifts.x__plan_sets__mutmut_117` remove: on an update `kept` is `_plan_current`'s, which always holds "receivers", so the `[]` default of `kept.get("receivers", [])` is never used.
+- `moolakata.ui.gifts.x__plan_sets__mutmut_119` remove: as `_117`.
+- `moolakata.ui.gifts.x__plan_sets__mutmut_131` equivalent: the gifts-in-the-plan query read scoped (`unscoped=None`) sees the same rows: the caller is a giver, who sees every live gift in the plan.
+- `moolakata.ui.gifts.x__plan_sets__mutmut_148` equivalent: unread text (the `unscoped=` reason).
+- `moolakata.ui.gifts.x__plan_sets__mutmut_149` equivalent: unread text (the `unscoped=` reason).
+- Beside the killed `_plan_sets` 5, 9, 10 (counted killed, note 3): remove: the "a receiver the plan names already stays" check can't matter through the save: a plan's receivers are always readable by its givers (S10.10.2), so `people.readable` already passes them. Killed by a direct test with an unscoped session.
+
+Notes: `_plan_sets` 13 (`readable(...) or True`) is the standing kind's access check, killed by the same direct test with an unscoped session. 252 (an inactive group) is killed through an admin's save: an admin's session sees inactive groups, a local user's doesn't. The 51-receiver test uses made-up person ids (each refused as not found, beside the count): no 51 real people needed.
+
+Proof: `dongryphon/MoolaKata:48904660101` (batch 3's names and batch 1's 14 not run): batch 3 killed 62, survived 5 (the queued ones above); batch 1's 14: killed 10, survived 4 (`_cash_given` 27, 29, 50, 51, queued in batch 1). With the cancelled run, every batch 1 kill is shown.
+
+Doubts: none.
