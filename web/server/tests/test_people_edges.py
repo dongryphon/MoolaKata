@@ -1415,3 +1415,20 @@ def test_a_marriage_not_yet_begun_leaves_the_relationships_after_it_in_the_tree(
         for given in (rows, rows[::-1]):
             g = tree.Graph(everyone, given, dt.date(2026, 1, 1))
             assert _listed(g, ids["Ann"]) == [("Kid", "child", "son", True, None)]
+
+
+def test_one_reached_only_through_a_marriage_is_a_relative(db):
+    """S10.10.5: anyone else joined through the tree is a relative, a marriage being a join
+    as a parent or a child is: the mother of Ann's stepmother, reached only through Dad's
+    marriage, is Ann's relative."""
+    with db.tx(unscoped="test") as s:
+        ids = _people(s, ("Ann", "female"), ("Dad", "male"), ("Mae", "female"),
+                      ("Gran", "female"))  # fmt: skip
+        _rel(s, ids["Dad"], ids["Ann"], "child")
+        _rel(s, ids["Dad"], ids["Mae"], "spouse", fromDate=dt.date(2000, 1, 1))
+        _rel(s, ids["Gran"], ids["Mae"], "child")
+        assert _listed(tree.graph(s, dt.date(2026, 1, 1)), ids["Ann"]) == [
+            ("Dad", "parent", "father", True, None),
+            ("Mae", "step-parent", "stepmother", False, None),
+            ("Gran", "relative", "relative", False, None),
+        ]

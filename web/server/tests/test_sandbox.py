@@ -5,6 +5,9 @@ Landlock version it reads. The sandboxed process itself is tested in test_readin
 import ctypes
 import ctypes.util
 import errno
+import mmap
+import os
+import resource
 import struct
 from types import SimpleNamespace
 
@@ -94,3 +97,62 @@ def test_no_landlock_off_linux(monkeypatch):
     """Landlock is Linux's: elsewhere its version is 0, and the worker runs without it."""
     monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
     assert sandbox.landlock_abi() == 0
+
+
+def test_a_prctl_reaches_the_kernel_with_its_pointer_whole_and_its_unused_arguments_zero():
+    """prctl's five arguments as the kernel reads them: the option, its argument, a pointer
+    whole (64 bits) and the last two zero, which some options insist on. Clearing the ambient
+    capabilities (none in a test's process) refuses any but zero in the rest, and is taken; a
+    seccomp filter of no instructions is refused for its length (EINVAL), read through its
+    pointer, never as a missing one (EFAULT), and installs nothing. A refusal raises the
+    kernel's errno and its words."""
+    pr_cap_ambient, clear_all = 47, 4
+    assert sandbox._prctl(pr_cap_ambient, clear_all) is None
+
+    class Fprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    # In a mapping of its own, so the pointer is past 32 bits, as the kernel's view of a
+    # pointer cut short would differ.
+    page = mmap.mmap(-1, mmap.PAGESIZE)
+    empty = Fprog.from_buffer(page)
+    assert ctypes.addressof(empty) >= 1 << 32
+    with pytest.raises(OSError) as e:
+        sandbox._prctl(sandbox.PR_SET_SECCOMP, sandbox.SECCOMP_MODE_FILTER, ctypes.addressof(empty))
+    assert (e.value.errno, e.value.strerror) == (errno.EINVAL, os.strerror(errno.EINVAL))
+    del empty
+    page.close()
+
+
+def _libc(monkeypatch, refuse: int = 0) -> list[tuple]:
+    """The C library stood in for: each prctl as the kernel would be given it, answered 0, or
+    refused with the errno `refuse`."""
+    calls = []
+
+    def prctl(*args):
+        calls.append(args)
+        if refuse:
+            ctypes.set_errno(refuse)
+            return -1
+        return 0
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda name, **kw: SimpleNamespace(prctl=prctl))
+    return calls
+
+
+def test_the_server_gives_up_core_dumps_and_its_memory_to_its_account(monkeypatch):
+    """S9.8.4.2 (3): no core dump at all, its hard limit too, and the server non-dumpable, so
+    no other process of its account can read its memory; told when the kernel refuses, and off
+    Linux nothing is done."""
+    limits = []
+    monkeypatch.setattr(resource, "setrlimit", lambda which, both: limits.append((which, both)))
+    calls = _libc(monkeypatch)
+    assert sandbox.not_dumpable() is True
+    assert limits == [(resource.RLIMIT_CORE, (0, 0))]
+    assert calls == [(sandbox.PR_SET_DUMPABLE, 0, None, 0, 0)]
+    _libc(monkeypatch, refuse=errno.EPERM)
+    assert sandbox.not_dumpable() is False
+    monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
+    limits.clear()
+    assert sandbox.not_dumpable() is False
+    assert limits == []
