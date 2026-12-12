@@ -184,3 +184,107 @@ Queued (21):
 Proof: dongryphon/MoolaKata:48907719949 (one run for batches 1, 3, 4, 5 and 6, 251 names: killed 192, survived 59, nothing else); this batch's 37 names: killed 20, survived 17 (the queued). Every-test names left out.
 
 Doubts: none.
+
+## Batch 7
+
+Files: `test_positions_rules.py`, `test_portfolios.py`, `test_save.py`, and a new
+`test_save_may.py` (`test_save.py`'s autouse fixture swaps the save's kinds for two of its own,
+so a test through the app's tax book kinds needs a file of its own). One test changes a
+closed trade's kind by hand (a buy to open while short, as no save makes it).
+
+Counts (44): killed 33 (30 proven, 3 killed (local), proof pending: memory), standing 0,
+queued 9, bug 0, still left 2.
+
+Killed: `held_one_way` 16 (a conflict already there, made by hand, refuses no other trade), 58;
+`kept_one_way` 32; `moved` 73 (each check of a save of several, keyed per record, runs: not
+only the first); `_adjusted_long` 1, 3, 5, 7, 8, 10–17, 19–26, 30, 32 (one put through every
+kind of step, long at its adjustment, one short; more opened after on each adjusted contract,
+then all closed: the side counts); `_account_trades` 9 (two trades of one save, alike in day
+and time, taken by id: the test gives them ids in order), 87; `_return_row` 17.
+
+Proof pending: memory (killed (local), every-test): `ui.save.x__new_id__mutmut_20` (an id a day
+off exactly is taken), `ui.save.x__may__mutmut_79`, `_85` (a record made under a tax book only
+read is refused naming "this tax book").
+
+Queued (9):
+- `ui.options.x_held_one_way__mutmut_17`: equivalent: `was` is read only when `now` has something; with none, `made` is empty either way.
+- `ui.options.x_held_one_way__mutmut_37`: equivalent: a contract `opened_against` lists is held, never 0.
+- `ui.options.x_held_one_way__mutmut_38`: shape: a fractional count held the other way (contracts move whole, note 16f).
+- `ui.options.x_kept_one_way__mutmut_1`: equivalent: deleting a row that is no option trade (a stock or cash row) changes no contract's side; the check then finds nothing.
+- `ui.options.x_moved__mutmut_1`: equivalent: the only rows naming a contract other than moves are option trades, which never reach `moved` (made by `make_trade`; an update of one is refused "option-kind").
+- `ui.positions.x__adjusted_long__mutmut_31`: equivalent: an adjusted contract is held when it is adjusted, never 0.
+- `ui.save.x_apply__mutmut_24`, `_25`: equivalent: SQLite reads a PRAGMA in any case.
+- `ui.save.x_apply__mutmut_89`: equivalent: the entity is read only for a stale (412), which no check run after the ops raises.
+
+Still left (2):
+- `ui.positions.x__account_trades__mutmut_15`, `_16`: the adjustment-last key only changes the order for a trade typed after an adjustment on its day; tried with an open of the old contract (taken; a close is refused, nothing held at the day's end) and of the new one: the trade rows came out the same. No case found that tells it apart; it may be equivalent.
+
+Doubts:
+- `_account_trades` takes rows alike in day and time (one save, one instant) by id, and the browser's ids within one millisecond are random (`made_at`): a save of a buy to open and its sell to close on the same day showed the trade long 2 and still open in a first try, by the ids drawn. The test gives ids in order to pin the rule as written; whether the lots and this listing should take a save's rows in op order is the owner's (no issue filed).
+
+Proof: dongryphon/MoolaKata:48911843466 (one run for batches 7, 8 and 9, 87 names: killed 64, survived 16, not run 7); this batch's 38 names: killed 30, survived 7 (the queued and still left), not run 1
+(`ui.options.x_moved__mutmut_1`, queued). Every-test names left out.
+
+## Batch 8
+
+Files: `test_settings_routes.py`, `test_sharing.py` (the Share dialog also read through
+`ui.sharing.view` in an unscoped session, where the owner's access views don't already leave
+out removed rows: the dialog's own filters are second guards, note 22, tested with rows
+removed by hand), `test_washes_recompute.py` (with batch 9's chain test, in this commit).
+
+Counts (41): killed 30 (29 proven, 1 killed (local), proof pending: memory), standing 0,
+queued 9, bug 0, still left 2.
+
+Killed: `_setting_apply` 55, 56, 57 (no tests before: a password saved as none removes it);
+`_settings_after` 74, 90, 91, 92, 104, 105, 106 (a password kept with no username stays; one
+saved with the username cleared stays; the username cleared takes the password, its Activity
+entry naming both, note 43); `_sign_in_needs_password` 12, 13, 14, 35, 39, 45, 48, 49, 50 (the
+refusal at the password names its own record when another setting comes first);
+`_copies_choices` 23, 31, 32, 33; `view` 44, 77; `_linked` 10, 31; `_round` 45; and
+`_recompute` 113 (`raw=False`), which I had as still left: the proof shows a test catching it
+(none of mine, which passed under it locally).
+
+Proof pending: memory (killed (local), every-test): `washes.x_household__mutmut_8` (a household
+runs through a former husband to his wife since).
+
+Queued (9):
+- `ui.sharing.x_view__mutmut_184`, `_185`: remove: `sharing.name_of` reads neither `s` nor `kind` (it answers `obj.name`).
+- `ui.sharing.x__share_update__mutmut_2`, `x__share_read__mutmut_11`: remove: `_share_current` never reads `ctx`.
+- `user_zones.x__redate__mutmut_18`, `_20`: equivalent: the join inferred from the one foreign key is the same condition.
+- `user_zones.x__redate__mutmut_29`: equivalent: SQLite's LIKE matches ASCII letters in any case, so "BTC:%" matches what "btc:%" does.
+- `valuation.x_prices__mutmut_36`: remove: `_tiers` answers every id it is asked for, so `iid in found` is never false.
+- `washes.x__recompute__mutmut_68`: equivalent: buys are looked up only by the instrument of a loss, which is of the classes; the class filter only narrows the read.
+
+Still left (2):
+- `washes.x__recompute__mutmut_109`, `_112` (`raw=None`, `raw` left out, both false): no test of mine tells them apart, and the proof didn't run them (`not run`: its job, core.n-2, took an hour on the washes changes, which nearly every test reaches). `_recompute` deletes the household's own wash sales before it loads, `led.washes` is set from this round's rows after, and `_carried_in` reads a source outside the household with its own wash sales either way; a difference would need a ledger the same session loaded not raw before the delete. Since `_113` (`raw=False`, the same in effect) was caught in the proof, these two likely are too once run: worth a run alone (per_job=1).
+
+Proof: dongryphon/MoolaKata:48911843466 (one run for batches 7, 8 and 9, 87 names: killed 64, survived 16, not run 7); this batch's 39 names: killed 29, survived 7 (the queued), not run 3
+(`_recompute` 68, queued; 109 and 112, still left). Every-test names left out
+(`washes.x_household__mutmut_8`, `valuation.x_prices__mutmut_36`).
+
+Doubts: the washes changes run nearly the whole suite each (core.n-2 took an hour for 14
+changes and left 7 unrun); `washes._recompute`, `_carry` may want per_job=1 like the
+every-test functions.
+
+## Batch 9
+
+Files: `test_webaddress.py` (new: no test file named the module); `test_washes_recompute.py`'s
+chain test came in batch 8's commit (A to Z to M, the accounts worked out by name, M before Z,
+so M's shares are carried from Z only once Z's are carried from A, in a second pass).
+
+Counts (10): killed 5, standing 0, queued 5, bug 0, still left 0.
+
+Killed: `_carry` 15, 27, 28, 29; `why_not` 10.
+
+Queued (5):
+- `washes.x__carry__mutmut_7`: equivalent: `changed` is read only as `not changed`; None and False read alike.
+- `washes.x__carry__mutmut_8`: equivalent: starting `changed` true only skips the early return; the passes after change nothing.
+- `washes.x__carry__mutmut_11`: equivalent: every transfer in whose transfer out is in these ledgers is in `carried_in` (`_carried_in` pairs each in with its out of the same instrument in another account).
+- `washes.x__carry__mutmut_16`: equivalent: `id(None) not in moved` is always true, so every source is replayed again (the cache is never hit, `moved` still keyed by `id(src)`), with the same result.
+- `washes.x__carry__mutmut_23`: shape: a transfer out its source's replay moved no lots for (`lots` None) — a transfer out of shares the account doesn't hold.
+
+
+Proof: dongryphon/MoolaKata:48911843466 (one run for batches 7, 8 and 9, 87 names: killed 64, survived 16, not run 7); this batch's 10 names: killed 5, survived 2 (`_carry` 16, 23), not run 3 (`_carry` 7,
+8, 11; all queued).
+
+Doubts: batch 9's commit message names the chain test, which landed in batch 8's commit.
