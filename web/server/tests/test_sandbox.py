@@ -156,3 +156,62 @@ def test_the_server_gives_up_core_dumps_and_its_memory_to_its_account(monkeypatc
     limits.clear()
     assert sandbox.not_dumpable() is False
     assert limits == []
+
+
+class _Fprog(ctypes.Structure):
+    """A seccomp program as the kernel reads it: its length in instructions, and where."""
+
+    _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+
+def _seccomp_libc(monkeypatch, refuse: int = 0) -> list[tuple]:
+    """The C library stood in for, so the test's own process installs no filter: each prctl
+    as the kernel would be given it, a seccomp one with the program its pointer points at,
+    read during the call; answered 0, or refused with the errno `refuse`."""
+    calls = []
+
+    def prctl(option, arg, ptr, a4, a5):
+        if option == sandbox.PR_SET_SECCOMP and isinstance(ptr, int):
+            prog = _Fprog.from_address(ptr)
+            ptr = ctypes.string_at(prog.filter, prog.len * 8) if prog.filter else None
+        calls.append((option, arg, ptr, a4, a5))
+        if refuse:
+            ctypes.set_errno(refuse)
+            return -1
+        return 0
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda name, **kw: SimpleNamespace(prctl=prctl))
+    return calls
+
+
+@pytest.mark.parametrize("name", ["x86_64", "aarch64"])
+def test_the_worker_installs_its_machines_filter_for_itself_for_good(monkeypatch, name):
+    """S9.8.4.2 (2): on the machine it runs on, the worker sets no-new-privileges, which a
+    filter needs and which nothing it starts can lift, then installs the seccomp program for
+    that machine and its own process id, whole; told when the kernel refuses either."""
+    import platform
+
+    monkeypatch.setattr(platform, "machine", lambda: name)
+    calls = _seccomp_libc(monkeypatch)
+    assert sandbox.no_network() is True
+    program = sandbox._filter(sandbox.ARCHES[name], os.getpid())
+    assert calls == [
+        (sandbox.PR_SET_NO_NEW_PRIVS, 1, None, 0, 0),
+        (sandbox.PR_SET_SECCOMP, sandbox.SECCOMP_MODE_FILTER, program, 0, 0),
+    ]
+    _seccomp_libc(monkeypatch, refuse=errno.EINVAL)
+    assert sandbox.no_network() is False
+
+
+def test_no_filter_off_linux_or_on_a_machine_it_has_none_for(monkeypatch):
+    """S9.8.4.2: the filter is Linux's, for the machines `ARCHES` knows; elsewhere nothing is
+    installed and the worker is told so."""
+    import platform
+
+    calls = _seccomp_libc(monkeypatch)
+    monkeypatch.setattr(platform, "machine", lambda: "riscv64")
+    assert sandbox.no_network() is False
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(sandbox, "sys", SimpleNamespace(platform="darwin"))
+    assert sandbox.no_network() is False
+    assert calls == []
